@@ -95,6 +95,16 @@ api_server_admin/  管理后台服务端（供应商脚本、OSS、账号体系�
 api_web/           用户门户前端（Vue + Vite）
 ```
 
+## 计费结算口径
+
+图片模型的「按次计费」里，`fixedPrice` 是**每张图**的价格，实际扣费按**上游真实产出的图片张数**结算：
+
+- **预扣费**（`advancePrice`）：按请求参数 `n` 预扣（`n` 在 `metadata` 内也兼容），任务完成时多退少补。
+- **实扣费**（`settleActualPrice`）：解析回调体里的上游响应取张数。回调体形状是 `{ taskICode, instanceId, output, extractUrl }`，图片数组在 `output` **内部**，各供应商层级不同——线上为 `output.data.result.images[]`，同时兼容 OpenAI 风格 `data[]`、`b64_json`、`content[]`、裸 url 数组等形状。解析逻辑集中在 `server_api/src/utils/priceProcess/imageCount.ts`。
+- **兜底**：解析不到张数时按 **1 张**计费并打 warn 日志。**不要**回退成按 5 张结算——那会造成静默多扣。
+
+> 历史教训：早期实现用 lodash 的 `_.get` 只查回调体顶层的 `data/images/content`，而 `_.get` 不会穿透 `output`，永远取不到数组、落进硬编码的 5 张兜底，导致 1 张图被按 5 张实扣（¥0.17 → ¥0.85）。
+
 ## 供应商脚本
 
 `api_server_admin/src/utils/supplierCode/` 下每个供应商一份脚本，由后台维护并写入 `t_supplier` 表（字段 `code`）。`install-apimart.sh`、`install-metaso.sh` 是把脚本与供应商记录写入数据库的安装脚本，内含数据库连接信息，**执行前请确认目标库**。
