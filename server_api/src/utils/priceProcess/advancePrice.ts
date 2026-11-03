@@ -8,6 +8,7 @@ import { logger } from "@/core/logger";
 import redis from "@/utils/redis";
 import { getModelBilling, calcBilling2, buildRecordObj, bnCeil, getUserModelDiscount, deepGet } from "./config";
 import type { TokenType, BillintType, FixedType, DurationType, RuleType, ModelData, StaircaseType } from "./config";
+import { resolveRequestedImageCount } from "./imageCount";
 
 interface VideoRequest {
   model: string;
@@ -41,12 +42,16 @@ export default async (modelObj: ModelData, reqParams: CreateChatCompletionReques
   const { billing, modelType } = config;
   // 不落库请求参数：用 Redis 暂存（供回调/异步结算阶段取回，避免 settleActualPrice(reqParams) 传空导致规则计费无法命中）
   // 只存一份“可用于计费”的裁剪参数，避免缓存过大
-  if (modelObj.billingType == 4) {
+  // - billingType 4（规则计费）：结算阶段必须拿到请求参数才能匹配规则
+  // - 图片模型：结算阶段解析不出张数时，可退回按请求的 n 张计费
+  const isRuleBilling = modelObj.billingType == 4;
+  const needKeepReqParams = isRuleBilling || modelType === "image";
+  if (needKeepReqParams) {
     try {
       // 裁剪 base64 大字段，只保留计费所需的参数
       const trimmedParams = trimBase64Fields(reqParams);
       await redis.set(`toonflowApi:billing:reqParams:${modelObj.taskICode}`, trimmedParams, "2h");
-      reqParams = trimmedParams;
+      if (isRuleBilling) reqParams = trimmedParams;
     } catch {}
   }
   try {
@@ -134,10 +139,10 @@ function calcImagePrice(billing: BillintType, reqParams: ImageRequest): number {
   if (!billingData) throw new Error("模型价格未设置");
   switch (type) {
     case 1: {
-      // 按次计费
+      // 按次计费：fixedPrice 是「每张图」的价格，张数与结算阶段保持同一口径
       const data = billingData as FixedType["billingData"];
-      const count = reqParams?.n ?? 1;
-      const priceInYuan = data.fixedPrice * count;
+      const count = resolveRequestedImageCount(reqParams) || 1;
+      const priceInYuan = bignumber(String(data.fixedPrice)).times(count).toNumber();
       logger.http.info(["预扣费", "图片", "按次计费"], `图片数量：${count}；价格(元)：${priceInYuan}`);
       return priceInYuan;
     }

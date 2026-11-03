@@ -2,11 +2,19 @@ import knex from "../knex";
 import { actualPrice as actualDeduction } from "./deduction";
 import { getModelBilling, calcBilling2, buildRecordObj, bnCeil, deepGet, getUserModelDiscount } from "./config";
 import type { TokenType, BillintType, FixedType, DurationType, RuleType, ModelData, StaircaseType } from "./config";
+import { countImageResults, resolveBilledImageCount } from "./imageCount";
 import { logger } from "@/core/logger";
 import { bignumber, ceil, number } from "mathjs";
 import redis from "@/utils/redis";
 
-import _ from "lodash";
+/** 安全序列化（截断），用于日志，避免大对象或异常结构打爆日志 */
+function safeJson(value: any, maxLength = 500): string {
+  try {
+    return JSON.stringify(value)?.slice(0, maxLength) ?? "";
+  } catch {
+    return "[unserializable]";
+  }
+}
 
 /**
  * 实际扣费价格计算（AI 响应完成后调用，多退少补）
@@ -210,13 +218,25 @@ function settleImagePrice(billing: BillintType, response: any, reqParams?: Recor
       return 5;
     }
     case 1: {
-      // 按次计费
+      // 按次计费：fixedPrice 是「每张图」的价格，需按上游真实返回的张数结算
       const data = billingData as FixedType["billingData"];
-      const dataArr = _.get(response, "data") ?? _.get(response, "images") ?? _.get(response, "content") ?? [];
-      const count = Array.isArray(dataArr) && dataArr.length ? dataArr.length : 5;
+      const fixedPrice = Number(data?.fixedPrice);
+      if (!Number.isFinite(fixedPrice) || fixedPrice <= 0) {
+        logger.http.warn(["图片", "按次计费"], `fixedPrice 无效(${data?.fixedPrice})，按 0 计费`);
+        return 0;
+      }
 
-      logger.http.debug(["图片", "按次计费"], `图片数量 ${count} 单次价格:${data.fixedPrice}`);
-      const totalPriceInYuan = bignumber(data.fixedPrice).times(count).toNumber();
+      const { count, source } = resolveBilledImageCount(response, reqParams);
+      if (source === "fallback") {
+        // 取不到张数时按 1 张计费：上游成功返回至少有一张图，
+        // 历史默认 5 张会让用户被按 5 张实扣，属于静默多扣。
+        logger.http.warn(
+          ["图片", "按次计费"],
+          `未能解析图片张数，按 1 张计费（来源:${source}），response=${safeJson(response)}`,
+        );
+      }
+      logger.http.debug(["图片", "按次计费"], `图片数量 ${count}（来源:${source}） 单张价格:${fixedPrice}`);
+      const totalPriceInYuan = bignumber(fixedPrice).times(count).toNumber();
       return totalPriceInYuan;
     }
     case 4: {
@@ -307,8 +327,8 @@ function settleVideoPrice(billing: BillintType, response: any, reqParams?: Recor
 function extractImageUsage(response: any) {
   //   const raw: Record<string, any> = {};
 
-  const dataArr = deepGet<string | string[]>(response, "data") ?? deepGet<string | string[]>(response, "images") ?? [];
-  const count = Array.isArray(dataArr) && dataArr.length ? dataArr.length : 1;
+  // 图片张数与结算口径保持一致（从上游响应里解析真实张数）
+  const count = countImageResults(response) || 1;
 
   // 提取图片相关的计费参考字段
   const size = deepGet<string>(response, "size") ?? "";
