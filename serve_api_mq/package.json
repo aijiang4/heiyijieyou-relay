@@ -1,0 +1,44 @@
+{
+  "name": "serve_api_mq",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": "24.15.0"
+  },
+  "scripts": {
+    "dev": "cross-env NODE_ENV=dev nodemon --inspect --exec tsx src/app.ts",
+    "prod": "cross-env NODE_ENV=prod nodemon --inspect --exec tsx src/app.ts",
+    "test": "cross-env NODE_ENV=prod node build/app.js",
+    "build": "cross-env NODE_ENV=prod tsx build.ts",
+    "lint": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/archiver": "^6.0.3",
+    "@types/lodash": "^4.17.7",
+    "archiver": "^7.0.1",
+    "chalk": "^5.3.0",
+    "close-with-grace": "^2.2.0",
+    "cross-env": "^7.0.3",
+    "dayjs": "^1.11.13",
+    "dotenv": "^16.5.0",
+    "esbuild": "^0.25.4",
+    "lodash": "^4.17.21",
+    "log4js": "^6.9.1",
+    "nodemon": "^3.1.4",
+    "pretty-error": "^4.0.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.3.3",
+    "uuid": "^11.1.0"
+  },
+  "dependencies": {
+    "@types/fs-extra": "^11.0.4",
+    "axios": "^1.9.0",
+    "axios-retry": "^4.5.0",
+    "fs-extra": "^11.3.0",
+    "node-machine-id": "^1.1.12",
+    "rabbitmq-client": "^5.0.4",
+    "sharp": "^0.34.2"
+  }
+}

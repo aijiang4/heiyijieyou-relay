@@ -1,0 +1,38 @@
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 构建产物
+dist/
+build/
+*.tsbuildinfo
+coverage/
+
+# 运行数据与日志
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# 编辑器与系统
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# 本地备份
+*.bak
+*.bak.*
+*.backup/
+
+# 软链到 dist 的 Web 根
+public_root/
+
+# 插件市场下载物（非自研代码，体积大）
+server_api/public/plugin-files/

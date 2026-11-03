@@ -1,0 +1,181 @@
+// ============================================================
+// APIMart 供应商脚本
+// 文档：https://docs.aiuxu.com
+// 认证：Bearer Token
+// 文本对话：POST https://api.apimart.ai/v1/chat/completions
+// 图片生成：POST https://api.apimart.ai/v1/images/generations
+// 视频生成：POST https://api.apimart.ai/v1/videos/generations
+// 任务轮询：GET  https://api.apimart.ai/v1/tasks/{task_id}?language=zh
+// ============================================================
+
+// 类型声明（沙箱抹掉，仅编辑器提示）
+interface ReturnAllBody {
+  url: string;
+  header: Record<string, string>;
+  method?: "POST" | "GET";
+  body?: Record<string, any>;
+  responseType?: "json" | "audio";
+  getQueryTaskData?: (taskId: string | number) => ReturnAllBody;
+  config?: {
+    resultPath?: string;
+    errorResult?: { errorPath?: string; errorRegx?: string };
+  };
+}
+
+// ── 供应商配置 ──────────────────────────────────────────────────────────────
+const apiKey = "sk-vYi8vdIhYE6hNY2tjXzFnFNPSP4zY6VeyYUoKCbyKj5aAYSB";
+const baseUrl = "https://api.aiuxu.com";
+
+// ── generateText（文本对话，所有 LLM 走这里）────────────────────────────────
+// DeepSeek / GPT / Claude / Gemini 等均通过 model 参数区分，统一走 chat/completions
+const generateText = (openaiOptions: any): ReturnAllBody | null => {
+  return {
+    method: "POST",
+    url: `${baseUrl}/v1/chat/completions`,
+    header: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: openaiOptions,
+    config: {
+      errorResult: { errorPath: "error.message" },
+    },
+  };
+};
+
+// ── generateImage（图片生成）───────────────────────────────────────────────
+// 支持 GPT-Image-1/1.5/2、GPT-Image-2.5-flare/sunburst、Nano-Banana 等
+// 提交：POST /v1/images/generations → { code:200, data:[{task_id}] }
+// 轮询：GET  /v1/tasks/{task_id}   → { code:200, data:{status,result:{images:[{url}]}} }
+const generateImage = (data: {
+  model: string;
+  prompt: string;
+  size?: string;
+  n?: number;
+  images?: string[] | null;
+  metadata?: Record<string, any>;
+}): ReturnAllBody | null => {
+  const body: Record<string, any> = {
+    model: data.model,
+    prompt: data.prompt,
+  };
+
+  // 比例 / 尺寸
+  if (data.size) body.size = data.size;
+  // 生成数量
+  if (data.n) body.n = data.n;
+  // 参考图（图生图）
+  if (data.images?.length) body.image_urls = data.images.filter(Boolean);
+  // GPT-Image-2.5 特有字段
+  if (data.metadata?.resolution) body.resolution = data.metadata.resolution;
+  if (data.metadata?.quality) body.quality = data.metadata.quality;
+  if (data.metadata?.output_format) body.output_format = data.metadata.output_format;
+  if (data.metadata?.background) body.background = data.metadata.background;
+  if (data.metadata?.mask_url) body.mask_url = data.metadata.mask_url;
+
+  return {
+    method: "POST",
+    url: `${baseUrl}/v1/images/generations`,
+    header: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body,
+    config: {
+      resultPath: "data.0.task_id",
+      errorResult: { errorPath: "error.message" },
+    },
+    getQueryTaskData: (taskId: string | number) => ({
+      method: "GET",
+      url: `${baseUrl}/v1/tasks/${taskId}?language=zh`,
+      header: { Authorization: `Bearer ${apiKey}` },
+      config: {
+        resultPath: "data.result.images.0.url.0",
+        errorResult: { errorPath: "data.error.message" },
+      },
+    }),
+  };
+};
+
+// ── generateVideo（视频生成）───────────────────────────────────────────────
+// 支持 Grok-Imagine-1.5、MiniMax-H3/Hailuo 等
+// 提交：POST /v1/videos/generations → { code:200, data:[{task_id}] }
+// 轮询：GET  /v1/tasks/{task_id}   → { code:200, data:{status,result:{videos:[{url}]}} }
+const generateVideo = (data: {
+  model: string;
+  prompt: string;
+  duration?: number;
+  resolution?: string;
+  images?: string[] | null;
+  videos?: string[] | null;
+  audios?: string[] | null;
+  metadata?: Record<string, any>;
+}): ReturnAllBody | null => {
+  const body: Record<string, any> = {
+    model: data.model,
+    prompt: data.prompt,
+  };
+
+  if (data.duration) body.duration = Math.round(data.duration);
+  if (data.resolution) body.resolution = data.resolution;
+
+  const meta = data.metadata ?? {};
+  // 宽高比：优先用 aspect_ratio，备选 size
+  if (meta.aspect_ratio) body.aspect_ratio = meta.aspect_ratio;
+  else if (meta.size) body.size = meta.size;
+  else if (meta.ratio) body.aspect_ratio = meta.ratio;
+
+  // MiniMax 系列：first_frame_image / last_frame_image
+  if (data.images?.length === 1) {
+    body.first_frame_image = data.images[0];
+  } else if (data.images?.length === 2) {
+    body.first_frame_image = data.images[0];
+    body.last_frame_image = data.images[1];
+  } else if (data.images?.length) {
+    body.image_urls = data.images.filter(Boolean);
+  }
+
+  // 参考视频（多模态参考）
+  if (data.videos?.length) {
+    body.video_urls = data.videos.filter(Boolean);
+  }
+
+  // 参考音频（多模态参考）
+  if (data.audios?.length) {
+    body.audio_urls = data.audios.filter(Boolean);
+  }
+
+  // 其他透传字段
+  if (meta.review) body.review = meta.review;
+  if (meta.aigc_watermark !== undefined) body.aigc_watermark = meta.aigc_watermark;
+
+  return {
+    method: "POST",
+    url: `${baseUrl}/v1/videos/generations`,
+    header: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body,
+    config: {
+      resultPath: "data.0.task_id",
+      errorResult: { errorPath: "error.message" },
+    },
+    getQueryTaskData: (taskId: string | number) => ({
+      method: "GET",
+      url: `${baseUrl}/v1/tasks/${taskId}?language=zh`,
+      header: { Authorization: `Bearer ${apiKey}` },
+      config: {
+        resultPath: "data.result.videos.0.url",
+        errorResult: { errorPath: "data.error.message" },
+      },
+    }),
+  };
+};
+
+// ── 导出 ──────────────────────────────────────────────────────────────────
+exports.generateText = generateText;
+exports.generateImage = generateImage;
+exports.generateVideo = generateVideo;
+
+export {};

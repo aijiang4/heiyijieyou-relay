@@ -1,0 +1,7 @@
+{
+  "ignore": ["logs/*", "app/*", "build", "router.ts", "uploads", "requestStats.json", "requestStats.lock"],
+  "events": {
+    "restart": ""
+  },
+  "delay": 0
+}

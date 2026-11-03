@@ -1,0 +1,111 @@
+import { createGenerateImageHandler } from "@/routes/v1/image/generateImage";
+import express from "express";
+import u from "@/utils";
+
+import { v4 as uuidv4 } from "uuid";
+import { z } from "zod";
+import { success, error } from "@/lib/responseFormat";
+import { validateFields } from "@/middleware/middleware";
+const router = express.Router();
+const sizeMap: Record<string, string> = {
+  "256x256": "1K",
+  "512x512": "1K",
+  "1024x1024": "2K",
+  "1792x1024": "2K",
+  "1024x1792": "2K",
+  "2048x2048": "2K",
+  "4096x4096": "4K",
+};
+
+const POLL_INTERVAL_MS = 2_000;
+const MAX_WAIT_MS = 5 * 60 * 1000;
+
+export default router.post(
+  "/",
+  validateFields({
+    model: z.string(),
+    prompt: z.string(),
+    n: z.number().optional(),
+    size: z.string().optional(),
+    quality: z.string().optional(),
+    style: z.string().optional(),
+    response_format: z.string().optional(),
+    user: z.string().optional(),
+    image: z.array(z.string().nullable()).optional().nullable(),
+    metadata: z.any().optional(),
+  }),
+  async (req: any, res: any) => {
+    const { metadata, model, prompt, size, image = [], ...reset } = req.body;
+    req.body = {
+      model,
+      prompt,
+      size: (size && sizeMap[size]) || size,
+      images: image,
+      metadata: {
+        ...reset,
+      },
+    };
+
+    // 用假 res 捕获异步 handler 写入的 taskICode
+    let taskICode: string | null = null;
+    let submitError: string | null = null;
+
+    const fakeRes: any = {
+      success: (data: any) => {
+        taskICode = String(data);
+      },
+      error: (msg: any) => {
+        submitError = String(msg ?? "任务提交失败");
+      },
+      errorBody: (msg?: any) => {
+        submitError = String(msg ?? "请求失败");
+      },
+      json: (data: any) => {
+        submitError = JSON.stringify(data);
+      },
+      status: () => fakeRes,
+      send: (data: any) => {
+        submitError = JSON.stringify(data);
+      },
+    };
+
+    try {
+      await createGenerateImageHandler(u)(req, fakeRes);
+    } catch (err: any) {
+      return res.status(400).send(error(err?.message ?? "任务提交失败"));
+    }
+
+    if (submitError) return res.status(400).send(error(submitError));
+    if (!taskICode) return res.status(400).send(error("任务提交失败"));
+
+    // 轮询等待完成
+    const apiKeyData = req.userKey;
+    const deadline = Date.now() + MAX_WAIT_MS;
+
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+
+      // 先查 Redis（回调 worker 写终态）
+      const cached = await u.redis.get<{ state: number; errorReason?: string }>(`toonflowApi:image:${apiKeyData?.userId}:task:${taskICode}`);
+      if (cached?.state === -1) return res.status(400).send(error(cached.errorReason ?? "图片生成失败"));
+
+      // 回落 DB 查询
+      const task = await u.knex("t_task").where({ taskICode, userId: apiKeyData?.userId }).select("state", "extractUrl", "errorReason").first();
+
+      if (!task) continue;
+
+      if (task.state === 2) {
+        return res.json({
+          created: Math.floor(Date.now() / 1000),
+          data: [{ url: task.extractUrl ?? null }],
+        });
+      }
+
+      if (task.state === -1) {
+        return res.status(400).send(error(task.errorReason ?? "图片生成失败"));
+      }
+    }
+
+    return res.status(400).send(error("图片生成超时"));
+  },
+);

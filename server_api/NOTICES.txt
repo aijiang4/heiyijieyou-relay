@@ -1,0 +1,363 @@
+Name: @anthropic-ai/tokenizer
+License: Apache-2.0
+Repository: https://github.com/anthropics/anthropic-tokenizer-typescript
+
+-----------------------------
+
+Name: @mollitia/redis
+License: MIT
+Repository: https://github.com/genesys/mollitia/blob/main/packages/@mollitia/redis
+
+-----------------------------
+
+Name: @rmp135/sql-ts
+License: MIT
+Repository: https://github.com/rmp135/sql-ts
+
+-----------------------------
+
+Name: @types/ali-oss
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/archiver
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/bcrypt
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/cors
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/express-serve-static-core
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/express
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/http-errors
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/jsonwebtoken
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/license-checker
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/lodash
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/nodemailer
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @types/ws
+License: MIT
+Repository: https://github.com/DefinitelyTyped/DefinitelyTyped
+
+-----------------------------
+
+Name: @typescript/native-preview
+License: Apache-2.0
+Repository: https://github.com/microsoft/typescript-go
+
+-----------------------------
+
+Name: ali-oss
+License: MIT
+Repository: https://github.com/ali-sdk/ali-oss
+
+-----------------------------
+
+Name: archiver
+License: MIT
+Repository: https://github.com/archiverjs/node-archiver
+
+-----------------------------
+
+Name: axios
+License: MIT
+Repository: https://github.com/axios/axios
+
+-----------------------------
+
+Name: bcrypt
+License: MIT
+Repository: https://github.com/kelektiv/node.bcrypt.js
+
+-----------------------------
+
+Name: bull
+License: MIT
+Repository: https://github.com/OptimalBits/bull
+
+-----------------------------
+
+Name: chalk
+License: MIT
+Repository: https://github.com/chalk/chalk
+
+-----------------------------
+
+Name: close-with-grace
+License: MIT
+Repository: https://github.com/mcollina/close-with-grace
+
+-----------------------------
+
+Name: cls-rtracer
+License: MIT
+Repository: https://github.com/puzpuzpuz/cls-rtracer
+
+-----------------------------
+
+Name: cors
+License: MIT
+Repository: https://github.com/expressjs/cors
+
+-----------------------------
+
+Name: cross-env
+License: MIT
+Repository: https://github.com/kentcdodds/cross-env
+
+-----------------------------
+
+Name: dayjs
+License: MIT
+Repository: https://github.com/iamkun/dayjs
+
+-----------------------------
+
+Name: dotenv
+License: BSD-2-Clause
+Repository: https://github.com/motdotla/dotenv
+
+-----------------------------
+
+Name: esbuild
+License: MIT
+Repository: https://github.com/evanw/esbuild
+
+-----------------------------
+
+Name: express
+License: MIT
+Repository: https://github.com/expressjs/express
+
+-----------------------------
+
+Name: fast-glob
+License: MIT
+Repository: https://github.com/mrmlnc/fast-glob
+
+-----------------------------
+
+Name: http-errors
+License: MIT
+Repository: https://github.com/jshttp/http-errors
+
+-----------------------------
+
+Name: ioredis
+License: MIT
+Repository: https://github.com/luin/ioredis
+
+-----------------------------
+
+Name: js-md5
+License: MIT
+Repository: https://github.com/emn178/js-md5
+
+-----------------------------
+
+Name: jsonwebtoken
+License: MIT
+Repository: https://github.com/auth0/node-jsonwebtoken
+
+-----------------------------
+
+Name: knex
+License: MIT
+Repository: https://github.com/knex/knex
+
+-----------------------------
+
+Name: license-checker
+License: BSD-3-Clause
+Repository: https://github.com/davglass/license-checker
+
+-----------------------------
+
+Name: lodash
+License: MIT
+Repository: https://github.com/lodash/lodash
+
+-----------------------------
+
+Name: log4js
+License: Apache-2.0
+Repository: https://github.com/log4js-node/log4js-node
+
+-----------------------------
+
+Name: mathjs
+License: Apache-2.0
+Repository: https://github.com/josdejong/mathjs
+
+-----------------------------
+
+Name: mollitia
+License: MIT
+Repository: https://github.com/genesys/mollitia/blob/main/packages/mollitia
+
+-----------------------------
+
+Name: mysql2
+License: MIT
+Repository: https://github.com/sidorares/node-mysql2
+
+-----------------------------
+
+Name: nodemailer
+License: MIT-0
+Repository: https://github.com/nodemailer/nodemailer
+
+-----------------------------
+
+Name: nodemon
+License: MIT
+Repository: https://github.com/remy/nodemon
+
+-----------------------------
+
+Name: path-to-regexp
+License: MIT
+Repository: https://github.com/pillarjs/path-to-regexp
+
+-----------------------------
+
+Name: prettier
+License: MIT
+Repository: https://github.com/prettier/prettier
+
+-----------------------------
+
+Name: pretty-error
+License: MIT
+Repository: https://github.com/AriaMinaei/pretty-error
+
+-----------------------------
+
+Name: rabbitmq-client
+License: MIT
+Repository: https://github.com/cody-greene/node-rabbitmq-client
+
+-----------------------------
+
+Name: serialize-error
+License: MIT
+Repository: https://github.com/sindresorhus/serialize-error
+
+-----------------------------
+
+Name: sharp
+License: Apache-2.0
+Repository: https://github.com/lovell/sharp
+
+-----------------------------
+
+Name: sucrase
+License: MIT
+Repository: https://github.com/alangpierce/sucrase
+
+-----------------------------
+
+Name: svg-captcha
+License: MIT
+Repository: https://github.com/steambap/svg-captcha
+
+-----------------------------
+
+Name: tencentcloud-sdk-nodejs
+License: Apache-2.0
+Repository: https://github.com/tencentcloud/tencentcloud-sdk-nodejs
+
+-----------------------------
+
+Name: tiktoken
+License: MIT
+Repository: https://github.com/dqbd/tiktoken
+
+-----------------------------
+
+Name: ts-loader
+License: MIT
+Repository: https://github.com/TypeStrong/ts-loader
+
+-----------------------------
+
+Name: tsx
+License: MIT
+Repository: https://github.com/privatenumber/tsx
+
+-----------------------------
+
+Name: typescript
+License: Apache-2.0
+Repository: https://github.com/microsoft/TypeScript
+
+-----------------------------
+
+Name: uuid
+License: MIT
+Repository: https://github.com/uuidjs/uuid
+
+-----------------------------
+
+Name: vm2
+License: MIT
+Repository: https://github.com/patriksimek/vm2
+
+-----------------------------
+
+Name: youch
+License: MIT
+Repository: https://github.com/poppinss/youch
+
+-----------------------------
+
+Name: zod
+License: MIT
+Repository: https://github.com/colinhacks/zod

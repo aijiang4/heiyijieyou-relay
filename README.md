@@ -1,0 +1,96 @@
+# 何以解忧 中转站服务端
+
+`api.fcgjsm.com` 的服务端代码：**server_api**（业务 API 与供应商调度）、**serve_api_mq**（消息队列任务回调）、**api_admin**（管理后台前端）、**api_server_admin**（后台服务端）、**api_web**（用户门户前端）。
+
+## ⚠️ 仓库含生产凭据
+
+本仓库**原样保留了生产环境的密钥与口令**，包括供应商 API Key、数据库口令、OSS / 短信 / 支付 / 对象存储等凭据。这是为了保证从仓库拉下来的代码可直接部署、不需要二次填值。
+
+**因此本仓库必须保持私有。** 一旦转公开或凭据外泄，需要立即轮换下列凭据：
+
+| 凭据 | 位置 |
+| --- | --- |
+| APIMart Key | `api_server_admin/src/utils/supplierCode/apimart.ts` |
+| MiniMax 官方 Key | `api_server_admin/src/utils/supplierCode/minimax-official.ts` |
+| MiniMax Key（语音路由） | `server_api/src/routes/v1/voice_clone.ts`、`voice_design.ts`、`t2a_v2.ts` |
+| 秘塔 Key | `api_server_admin/src/utils/supplierCode/install-metaso.sh` |
+| 数据库口令 | `api_server_admin/src/utils/supplierCode/install-apimart.sh`、`install-metaso.sh`；`server_api/src/routes/voice.ts`、`server_api/src/routes/voice/admin.ts`、`list.ts` |
+| 环境变量凭据 | `server_api/env/.env.prod`、`api_server_admin/env/.env.prod`、`serve_api_mq/env/.env.prod` |
+
+轮换方式见下文「凭据轮换」。
+
+## 部署
+
+### 前置
+
+- **Node.js 24**（服务端运行时，服务器上位于 `/opt/node24/bin`）
+- **pnpm 10**（各包 `packageManager` 字段声明 `pnpm@10.33.0`）
+- **MySQL 5.7+**、**Redis**、**RabbitMQ**（消息队列任务回调链路）
+- systemd 单元：`tf-server-api`、`tf-api-mq`、`tf-api-admin`
+
+### 安装与启动
+
+```sh
+# 每个包独立安装依赖
+cd server_api && pnpm install --frozen-lockfile
+cd ../serve_api_mq && pnpm install --frozen-lockfile
+cd ../api_admin && pnpm install --frozen-lockfile
+cd ../api_server_admin && pnpm install --frozen-lockfile
+cd ../api_web && pnpm install --frozen-lockfile
+
+# 构建前端
+cd ../api_web && pnpm build
+cd ../api_admin && pnpm build
+
+# 启动服务端
+cd ../server_api && NODE_ENV=prod node dist/index.js   # 或项目定义的启动脚本
+cd ../serve_api_mq && NODE_ENV=prod node dist/index.js
+```
+
+服务端的实际启动命令、端口与进程托管以生产环境的 systemd 单元为准：
+
+```sh
+systemctl cat tf-server-api      # WorkingDirectory=.../packages/server_api
+systemctl cat tf-api-mq
+systemctl cat tf-api-admin
+```
+
+### 环境变量
+
+各包的 `.env.prod` 已随代码入库（`server_api/env/`、`api_server_admin/env/`、`serve_api_mq/env/`）。`api_web` 与 `api_admin` 使用 Vite 变量（`VITE_BASE_URL`、`VITE_TYPE`）。
+
+密钥类变量：`MYSQL_*`、`REDIS_*`、`RABBITMQ_URL`、`OSS_*`、`TENCENT_*`、`VOLC_*`、`SMTP_*`、`USER_TOKEN_SECRET`、`ADMIN_TOKEN_SECRET`、`KEY_SALT`、`PRIVATE_KEY`。
+
+## 目录结构
+
+```text
+server_api/        业务 API、供应商调度、媒体生成与结算、回调处理
+  src/routes/v1/   对外接口（聊天、余额、价格、图片、视频、语音、TTS）
+  src/routes/web/  门户接口（充值、插件、供应商管理、用量统计）
+  src/templates/   下发给客户端的供应商模板（账号通道）
+  src/utils/       数据库、对象存储、鉴权等基础设施
+  env/             生产与开发环境变量
+serve_api_mq/      RabbitMQ 消费端：轮询上游任务、回写结算与回调
+api_admin/         管理后台前端（Vue + Vite）
+api_server_admin/  管理后台服务端（供应商脚本、OSS、账号体系）
+api_web/           用户门户前端（Vue + Vite）
+```
+
+## 供应商脚本
+
+`api_server_admin/src/utils/supplierCode/` 下每个供应商一份脚本，由后台维护并写入 `t_supplier` 表（字段 `code`）。`install-apimart.sh`、`install-metaso.sh` 是把脚本与供应商记录写入数据库的安装脚本，内含数据库连接信息，**执行前请确认目标库**。
+
+上游供应商脚本在运行时经 `transform()` 编译并放入 vm2 沙箱执行，因此脚本里可以写完整业务逻辑。
+
+## 凭据轮换
+
+1. 数据库口令：`t_supplier` 表与 `server_api/src/routes/voice*/` 中的 fallback 需同步更新；`env/.env.prod` 的 `MYSQL_PASSWORD` 也要改。
+2. 供应商 Key：改 `supplierCode/` 下的脚本，同时更新 `t_supplier.code`（`install-*.sh` 可整份重跑以对齐）。
+3. 语音 Key：`server_api/src/routes/v1/voice_*.ts`、`t2a_v2.ts` 的 `MINIMAX_API_KEY` 常量。
+4. 环境变量类：`env/.env.prod` 内对应字段，改后重启对应 systemd 单元。
+
+> 注意：数据库口令在 `server_api/src/routes/voice.ts`、`voice/admin.ts`、`voice/list.ts` 里是 `process.env.MYSQL_PASSWORD ?? "<硬编码>"` 的形式——环境变量缺失时会静默回退到硬编码值。轮换时两处都要改，否则会以为已轮换、实际仍在用旧口令。
+
+## 与客户端仓库的关系
+
+客户端（桌面应用与 Web 前端）在独立仓库 `aijiang4/heiyijieyou`。客户端通过本中转站的 `/v1/*` 接口调用模型与媒体能力，账号通道的供应商模板由本仓库的 `server_api/src/templates/account/` 下发。

@@ -1,0 +1,391 @@
+// ACT: 自建中转站地址；如需切回官方服务，改回 https://api.toonflow.net/v1 并换回对应 Key 即可。
+const apiUrl = "__API_URL__";
+// ACT: 凭据由账号服务在登录后签发，随源码写入工作区。
+const token = "__TOKEN__";
+const version = "2.0.9";
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("何以解忧账号 响应格式错误");
+  return value as Record<string, unknown>;
+}
+
+function balanceAmount(value: unknown) {
+  const amount = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (typeof amount !== "number" || !Number.isFinite(amount)) throw new Error("何以解忧账号 金额响应格式错误");
+  return amount;
+}
+
+async function fetchJson(context: ProviderContext, path: string, body?: unknown, signal = context.signal) {
+  const apiKey = token;
+  signal?.throwIfAborted();
+  const response = await context.tool.fetch(`${apiUrl}/${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok) throw new Error(`何以解忧账号 请求失败（HTTP ${response.status}）`);
+  return object(await response.json());
+}
+
+function mediaUrl(input: MediaInput) {
+  if (input.type === "url") {
+    if (!/^https?:\/\//i.test(input.url)) throw new Error("参考媒体需要 HTTP 或 HTTPS 地址");
+    return input.url;
+  }
+  const data = input.type === "binary" ? Buffer.from(input.data).toString("base64") : input.data;
+  return data.startsWith("data:") ? data : `data:${input.mimeType};base64,${data}`;
+}
+
+function audioReference(input: MediaInput, mediaType: "image" | "audio") {
+  if (input.mimeType && !input.mimeType.startsWith(`${mediaType}/`)) throw new Error(`参考媒体类型须为 ${mediaType}`);
+  if (input.type === "url") return { [`${mediaType}_url`]: mediaUrl(input) };
+  const match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(mediaUrl(input));
+  if (!match || !match[1].startsWith(`${mediaType}/`)) throw new Error(`参考媒体类型须为 ${mediaType}`);
+  const data = match[2].replace(/\s/g, "");
+  if (!data || !/^[a-zA-Z0-9+/]+={0,2}$/.test(data) || data.length % 4 === 1) throw new Error("参考媒体的 base64 内容无效");
+  return { [`${mediaType}_data`]: data };
+}
+
+function mediaAsset(value: unknown, mediaType: MediaAsset["mediaType"], mimeType?: string): MediaAsset[] {
+  if (typeof value !== "string" || !value.trim()) throw new Error("何以解忧账号 未返回生成结果");
+  const url = value.trim();
+  if (/^https?:\/\//i.test(url)) return [{ mediaType, type: "url", url, ...(mimeType ? { mimeType } : {}) }];
+  const data = /^data:([^;,]+);base64,([\s\S]+)$/.exec(url);
+  if (!data || !data[1].startsWith(`${mediaType}/`)) throw new Error("何以解忧账号 返回的媒体地址无效");
+  return [{ mediaType, type: "base64", mimeType: data[1], data: data[2] }];
+}
+
+function wait(signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, 3000);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+type ReferencedVideoRequest = VideoRequest & {
+  referenceOrder?: ({ type: "image" | "video" | "audio"; index: number } | { type: "firstFrame" | "lastFrame" | "text" })[];
+};
+
+// ACT: 提示词里的 {{ref N}} 需换成模型能识别的素材编号，否则标记会原样发给模型。
+function videoPrompt(request: ReferencedVideoRequest, mode: VideoMode) {
+  const isFrames = mode === "startEndRequired" || mode === "endFrameOptional" || mode === "startFrameOptional";
+  return request.prompt.replace(/\{\{ref (\d+)\}\}/g, (marker, number: string) => {
+    const reference = request.referenceOrder?.[Number(number) - 1];
+    if (!reference) throw new Error(`引用标记 ${marker} 缺少素材映射，请更新视频节点或提供 referenceOrder`);
+    if (reference.type === "text") return `参考 ${Number(number)}`;
+    if (reference.type === "firstFrame" || reference.type === "lastFrame") {
+      if (!isFrames || !request[reference.type]) throw new Error(`引用标记 ${marker} 对应的首尾帧未提交`);
+      return reference.type === "firstFrame" ? "首帧" : "尾帧";
+    }
+    if (!("index" in reference)) throw new Error(`引用标记 ${marker} 的素材类型无效`);
+    const media = { image: request.images, video: request.videos, audio: request.audios };
+    const included = Array.isArray(mode) || (mode === "singleImage" && reference.type === "image");
+    if (!included || !Number.isSafeInteger(reference.index) || reference.index < 0 || !media[reference.type]?.[reference.index]) {
+      throw new Error(`引用标记 ${marker} 对应的素材未提交，请重新选择引用`);
+    }
+    // 秘塔版 H3 的提示词按媒体类型分别编号：图片1、视频1、音频1。
+    const labels = { image: "图片", video: "视频", audio: "音频" };
+    return `${labels[reference.type]}${reference.index + 1}`;
+  });
+}
+
+type TaskKind = "image" | "video" | "audio";
+// ACT: 单次生成最多等待 30 分钟。
+const taskTimeoutMs = 30 * 60_000;
+
+function taskPathOf(kind: TaskKind) { return kind === "audio" ? "tts" : kind; }
+function taskNameOf(kind: TaskKind) { return { image: "Image", video: "Video", audio: "Audio" }[kind]; }
+
+/** 轮询任务状态直到终态；首次生成与恢复共用同一套状态判定。 */
+async function pollTask(context: ProviderContext, kind: TaskKind, taskId: string, mimeType: string | undefined, signal: AbortSignal) {
+  const path = taskPathOf(kind);
+  const name = taskNameOf(kind);
+  while (true) {
+    const result = await fetchJson(context, `${path}/get${name}Status`, { taskICode: taskId }, signal);
+    const data = result.data == null ? {} : object(result.data);
+    const status = String(result.status ?? data.status ?? "").toLowerCase();
+    if (status === "success" || status === "completed") return mediaAsset(data.data, kind, mimeType);
+    if (["failed", "failure", "error", "rejected"].includes(status)) {
+      const message = context.tool.errorMessage?.(result) || (typeof data.failReason === "string" ? data.failReason : `${{ image: "图片", video: "视频", audio: "音频" }[kind]}生成失败`);
+      // ACT: 明确的失败终态才标记为不可恢复；网络中断与查询超时不算远端失败。
+      throw Object.assign(new Error(message), { code: "MEDIA_TASK_FAILED" });
+    }
+    await wait(signal);
+  }
+}
+
+async function generateTask(context: ProviderContext, mediaType: TaskKind, body: unknown, mimeType?: string) {
+  const signal = AbortSignal.any([AbortSignal.timeout(taskTimeoutMs), ...(context.signal ? [context.signal] : [])]);
+  const path = taskPathOf(mediaType);
+  const name = taskNameOf(mediaType);
+  const task = await fetchJson(context, `${path}/${mediaType === "audio" ? "create" : `generate${name}`}`, body, signal);
+  if (typeof task.data !== "string" || !task.data.trim()) throw new Error("何以解忧账号 未返回任务 ID");
+  // ACT: 接单成功后立即保存任务凭据；中途被打断时可凭此恢复，不重复提交、不重复计费。
+  const model = typeof body === "object" && body && "model" in body ? String((body as { model?: unknown }).model ?? "") : "";
+  await context.saveTaskData?.({ kind: mediaType, taskId: task.data, model, mimeType: mimeType ?? "", deadline: Date.now() + taskTimeoutMs });
+  return pollTask(context, mediaType, task.data, mimeType, signal);
+}
+
+export default {
+  id: "toonflow" as const,
+  label: "何以解忧账号",
+  icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA5MjIuOCA5MjIuOCIgd2lkdGg9IjEwMDAiIGhlaWdodD0iMTAwMCI+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTU3LjYgNTIuOCkiPjxwYXRoIGZpbGw9IiM1QTRGRjMiIGQ9Ik0gMzQwIDE1MCBDIDIzNS4wNiAxNTAgMTUwIDIzNS4wNiAxNTAgMzQwIEwgMTUwIDU4MCBDIDE1MCA2ODQuOTQgMjM1LjA2IDc3MCAzNDAgNzcwIEwgNjAwIDc3MCBDIDcwNC45NCA3NzAgNzkwIDY4NC45NCA3OTAgNTgwIEwgNzkwIDM0MCBDIDc5MCAyMzUuMDYgNzA0Ljk0IDE1MCA2MDAgMTUwIFogTSAxNzUuNSA2NzUgQyAxNjAgNzMwIDE0MCA3OTAgMTM1IDgzMCBDIDE4NSA4MzAgMjY1IDgwNSAzNDAgNzcwIFogTSA0MDAgMjMuMiBDIDQ0OS4wNCAyMy4yIDQ4OC44IDYxLjM2IDQ4OC44IDExMiBDIDQ4OC44IDE2Mi42NCA0NDkuMDQgMjAwLjggNDAwIDIwMC44IEMgMzUwLjk2IDIwMC44IDMxMS4yIDE2Mi42NCAzMTEuMiAxMTIgQyAzMTEuMiA2MS4zNiAzNTAuOTYgMjMuMiA0MDAgMjMuMiBaIE0gMzIwLjggNzMuNiBMIDMzMi44IC0xMi44IEwgNDAwIDMyLjggWiBNIDQwMCAzMi44IEwgNDY3LjIgLTEyLjggTCA0NzkuMiA3My42IFoiLz48cGF0aCBmaWxsPSIjRkZCMDIwIiBkPSJNIDc3MCA0NyBDIDc4NSAxMzggNzkzIDE2OCA5MDMgMTczIEMgNzkzIDE4OCA3ODUgMjE4IDc3MCAyOTkgQyA3NTUgMjE4IDc0NyAxODggNjM3IDE3MyBDIDc0NyAxNTggNzU1IDEyOCA3NzAgNDcgWiBNIDM3Mi40IDEwMi40IEMgMzgzLjY3IDEwMi40IDM5Mi44IDExMS41MyAzOTIuOCAxMjIuOCBDIDM5Mi44IDEzNC4wNyAzODMuNjcgMTQzLjIgMzcyLjQgMTQzLjIgQyAzNjEuMTMgMTQzLjIgMzUyIDEzNC4wNyAzNTIgMTIyLjggQyAzNTIgMTExLjUzIDM2MS4xMyAxMDIuNCAzNzIuNCAxMDIuNCBaIE0gNDI3LjYgMTAyLjQgQyA0MzguODcgMTAyLjQgNDQ4IDExMS41MyA0NDggMTIyLjggQyA0NDggMTM0LjA3IDQzOC44NyAxNDMuMiA0MjcuNiAxNDMuMiBDIDQxNi4zMyAxNDMuMiA0MDcuMiAxMzQuMDcgNDA3LjIgMTIyLjggQyA0MDcuMiAxMTEuNTMgNDE2LjMzIDEwMi40IDQyNy42IDEwMi40IFoiLz48L2c+PC9zdmc+",
+  version,
+  apiUrl,
+  protocol: "openai-completions",
+  token: "__TOKEN__",
+  readme: "## 何以解忧账号服务\n\n登录后使用你自己的账号余额调用图像、视频与音频模型。",
+  // ACT: 模型清单与自建中转站当前开放的模型保持一致。
+  models: [
+    {
+      id: "gpt-image-2",
+      label: "GPT-Image 2",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+    },
+    {
+      id: "gpt-image-2.5-flare",
+      label: "GPT-Image 2.5",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+    },
+    {
+      id: "metaso-MiniMax-H3-768P",
+      label: "MiniMax-H3 768P",
+      type: "video",
+      mode: ["text", "startFrameOptional", ["imageReference:9", "videoReference:3", "audioReference:3"]],
+      audio: "optional",
+      durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["768P"] }],
+    },
+    {
+      id: "metaso-MiniMax-H3-2K",
+      label: "MiniMax-H3 2K",
+      type: "video",
+      mode: ["text", "startFrameOptional", ["imageReference:9", "videoReference:3", "audioReference:3"]],
+      audio: "optional",
+      durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["2K"] }],
+    },
+    {
+      id: "speech-2.8-turbo",
+      label: "Speech 2.8 Turbo",
+      type: "audio",
+      voices: [
+        { title: "青涩青年音色", voice: "male-qn-qingse" },
+        { title: "精英青年音色", voice: "male-qn-jingying" },
+        { title: "青年大学生音色", voice: "male-qn-daxuesheng" },
+        { title: "少女音色", voice: "female-shaonv" },
+        { title: "御姐音色", voice: "female-yujie" },
+        { title: "成熟女性音色", voice: "female-chengshu" },
+        { title: "甜美女性音色", voice: "female-tianmei" },
+        { title: "淡雅学姐", voice: "danya_xuejie" },
+        { title: "俊朗男友", voice: "junlang_nanyou" },
+        { title: "清脆女童", voice: "lovely_girl" },
+      ],
+    },
+    {
+      id: "speech-2.8-hd",
+      label: "Speech 2.8 HD",
+      type: "audio",
+      voices: [
+        { title: "青涩青年音色", voice: "male-qn-qingse" },
+        { title: "精英青年音色", voice: "male-qn-jingying" },
+        { title: "青年大学生音色", voice: "male-qn-daxuesheng" },
+        { title: "少女音色", voice: "female-shaonv" },
+        { title: "御姐音色", voice: "female-yujie" },
+        { title: "成熟女性音色", voice: "female-chengshu" },
+        { title: "甜美女性音色", voice: "female-tianmei" },
+        { title: "淡雅学姐", voice: "danya_xuejie" },
+        { title: "俊朗男友", voice: "junlang_nanyou" },
+        { title: "清脆女童", voice: "lovely_girl" },
+      ],
+    },
+    {
+      id: "speech-01",
+      label: "Speech 01",
+      type: "audio",
+      voices: [
+        { title: "青涩青年音色", voice: "male-qn-qingse" },
+        { title: "精英青年音色", voice: "male-qn-jingying" },
+        { title: "青年大学生音色", voice: "male-qn-daxuesheng" },
+        { title: "少女音色", voice: "female-shaonv" },
+        { title: "御姐音色", voice: "female-yujie" },
+        { title: "成熟女性音色", voice: "female-chengshu" },
+        { title: "甜美女性音色", voice: "female-tianmei" },
+        { title: "淡雅学姐", voice: "danya_xuejie" },
+        { title: "俊朗男友", voice: "junlang_nanyou" },
+        { title: "清脆女童", voice: "lovely_girl" },
+      ],
+    },
+  ] satisfies ProviderModel[],
+  async generateAudio(request: AudioRequest): Promise<MediaAsset[]> {
+    const text = (request.text ?? request.prompt ?? "").trim();
+    if (!text) throw new Error("请输入音频生成文本");
+    const format = request.format ?? "mp3";
+    const mimeTypes: Record<string, string> = { wav: "audio/wav", mp3: "audio/mpeg", pcm: "audio/pcm", ogg_opus: "audio/ogg" };
+    if (!Object.hasOwn(mimeTypes, format)) throw new Error("何以解忧账号 音频格式仅支持 wav、mp3、pcm、ogg_opus");
+    const sampleRate = request.sampleRate ?? 24000;
+    if (![8000, 16000, 22050, 24000, 32000, 44100, 48000].includes(sampleRate)) throw new Error("何以解忧账号 音频采样率须为 8000、16000、22050、24000、32000、44100 或 48000 Hz");
+    const speed = request.speed ?? 1;
+    if (!Number.isFinite(speed) || speed < 0.5 || speed > 2) throw new Error("何以解忧账号 音频语速须在 0.5 到 2 倍之间");
+    const volume = request.volume ?? 0;
+    const volumeLimit = 20 * Math.log10(2);
+    if (!Number.isFinite(volume) || volume < -volumeLimit || volume > volumeLimit) throw new Error("何以解忧账号 音量增益须在约 -6.02 到 6.02 dB 之间");
+    const pitch = request.pitch ?? 0;
+    if (!Number.isFinite(pitch) || pitch < -12 || pitch > 12) throw new Error("何以解忧账号 音调偏移须在 -12 到 12 之间");
+    const references = [
+      ...(request.audios ?? []).map(input => audioReference(input, "audio")),
+      ...(request.images ?? []).map(input => audioReference(input, "image")),
+    ];
+    return generateTask(this, "audio", {
+      model: request.model,
+      text,
+      format,
+      ...(request.voice ? { voice: request.voice } : {}),
+      ...(references.length ? { references } : {}),
+      sampleRate,
+      speechRate: Math.round((speed - 1) * 100),
+      loudnessRate: Math.round((10 ** (volume / 20) - 1) * 100),
+      pitchRate: pitch,
+    }, mimeTypes[format]);
+  },
+  async getPrice(request: ProviderPriceRequest): Promise<ProviderPrice | null> {
+    const result = await fetchJson(this, "price", request);
+    if (result.code !== 200) throw new Error(this.tool.errorMessage(result) || "何以解忧账号 价格查询失败");
+    if (result.data === null) return null;
+    const price = object(result.data);
+    if (typeof price.price === "string" && price.price.trim() && typeof price.tips === "string") return { price: price.price, tips: price.tips };
+    // ACT: 兼容仍返回数值报价的官方接口；统一升级后可移除此分支。
+    const amount = balanceAmount(price.amount);
+    if (amount < 0 || typeof price.unit !== "string" || !price.unit.trim()) throw new Error("何以解忧账号 价格响应格式错误");
+    return { price: `${amount} ${price.unit.trim()}`, tips: "以实际扣费为准" };
+  },
+  async getBalance(): Promise<ProviderBalance> {
+    const result = await fetchJson(this, "balance");
+    if (result.code !== 200) throw new Error(this.tool.errorMessage(result) || "何以解忧账号 余额查询失败");
+    const balance = object(result.data);
+    // ACT: 旧版余额接口以元计价且没有 unit；升级接口返回单位后直接沿用，不换算数值。
+    const unit = balance.unit === undefined ? "元" : balance.unit;
+    if (typeof unit !== "string" || !unit.trim()) throw new Error("何以解忧账号 余额单位格式错误");
+    return {
+      balance: balanceAmount(balance.balance), unit: unit.trim(),
+      ...(balance.keyBalance === undefined ? {} : { keyBalance: balance.keyBalance === null ? null : balanceAmount(balance.keyBalance) }),
+      ...(balance.totalConsumption === undefined ? {} : { totalConsumption: balanceAmount(balance.totalConsumption) }),
+      ...(balance.totalRecharge === undefined ? {} : { totalRecharge: balanceAmount(balance.totalRecharge) }),
+    };
+  },
+  async resumeTask(data: ProviderTaskData): Promise<MediaAsset[]> {
+    const kind = data.kind === "image" || data.kind === "video" || data.kind === "audio" ? data.kind : undefined;
+    const taskId = typeof data.taskId === "string" ? data.taskId.trim() : "";
+    if (!kind || !taskId) throw new Error("何以解忧账号 恢复数据无效或缺少任务 ID");
+    const mimeType = typeof data.mimeType === "string" && data.mimeType ? data.mimeType : undefined;
+    // ACT: 恢复只查询原任务，不重新提交；本次等待时长重新计算，不把本地超时当成远端失败。
+    const signal = AbortSignal.any([AbortSignal.timeout(taskTimeoutMs), ...(this.signal ? [this.signal] : [])]);
+    return pollTask(this, kind, taskId, mimeType, signal);
+  },
+  async generateImage(request: ImageRequest): Promise<MediaAsset[]> {
+    const model = request.model.toLowerCase();
+    const images = (request.images ?? []).map(mediaUrl);
+    const size = (request.size ?? "2K").toUpperCase();
+    const ratio = request.ratio ?? "16:9";
+    // if (!["1K", "2K", "4K"].includes(size)) throw new Error("何以解忧账号 图片尺寸仅支持 1K、2K、4K");
+
+    let metadata: Record<string, unknown>;
+    let resolvedSize: string;
+    if (model.includes("doubao") || model.includes("seedream")) {
+      resolvedSize = size.toLowerCase();
+      if (!resolvedSize) throw new Error("何以解忧账号 Seedream 适配仅支持 16:9、9:16");
+      metadata = { response_format: "url", aspectRatio: ratio, sequential_image_generation: "disabled", stream: false, watermark: false };
+    } else if (model.includes("gpt") || model.includes("全能图片")) {
+      resolvedSize = size.toLowerCase();
+      metadata = { aspectRatio: ratio };
+    } else {
+      resolvedSize = size.toLowerCase();
+      metadata = { aspectRatio: ratio };
+    }
+    return generateTask(this, "image", {
+      model: request.model,
+      prompt: request.prompt,
+      size: resolvedSize,
+      ...(images.length ? { images } : {}),
+      metadata,
+    });
+  },
+  async generateVideo(request: VideoRequest): Promise<MediaAsset[]> {
+    const model = request.model.toLowerCase();
+    const images = (request.images ?? []).map(mediaUrl);
+    const videos = (request.videos ?? []).map(mediaUrl);
+    const audios = (request.audios ?? []).map(mediaUrl);
+    const frames = [
+      ...(request.firstFrame ? [{ url: mediaUrl(request.firstFrame), role: "first_frame" }] : []),
+      ...(request.lastFrame ? [{ url: mediaUrl(request.lastFrame), role: "last_frame" }] : []),
+    ];
+    const mode = request.mode ?? (frames.length ? "endFrameOptional" : videos.length || audios.length ? [] : images.length ? "singleImage" : "text");
+    const prompt = videoPrompt(request as ReferencedVideoRequest, mode);
+    const isFrames = mode === "startEndRequired" || mode === "endFrameOptional" || mode === "startFrameOptional";
+    const frameImages = frames.length ? frames : images.map((url, index) => ({ url, role: index === 0 ? "first_frame" : "last_frame" }));
+    const imageRefs = isFrames ? frameImages.map((item) => item.url) : images;
+    const ratio = request.ratio ?? "16:9";
+    let metadata: Record<string, unknown>;
+
+    if (model.includes("kling")) {
+      metadata = {
+        aspect_ratio: ratio,
+        sound: request.generateAudio ? "on" : "off",
+        video_list: videos.map((url) => ({ video_url: url })),
+        image_list: [],
+      };
+
+      if (model.includes("omni") || model.includes("o1")) {
+        metadata.image_list = isFrames
+          ? frameImages.map(({ url, role }) => ({ image_url: url, type: role === "first_frame" ? "first_frame" : "end_frame" }))
+          : images.map((url) => ({ image_url: url }));
+      } else {
+        if (imageRefs[0]) metadata.image = imageRefs[0];
+        if (isFrames && imageRefs[1]) metadata.image_tail = imageRefs[1];
+      }
+    } else if (model.includes("grok")) {
+      metadata = { aspectRatio: ratio };
+    } else {
+      const references: Record<string, unknown>[] = [];
+      if (Array.isArray(mode)) {
+        for (const [type, urls] of [
+          ["image", images],
+          ["video", videos],
+          ["audio", audios],
+        ] as const) {
+          references.push(...urls.map((url) => ({ role: `reference_${type}`, type: `${type}_url`, [`${type}_url`]: { url } })));
+        }
+      } else if (isFrames) {
+        references.push(...frameImages.map(({ url, role }) => ({ role, type: "image_url", image_url: { url } })));
+      } else if (mode === "singleImage") {
+        references.push(...images.map((url) => ({ role: "reference_image", type: "image_url", image_url: { url } })));
+      }
+      metadata = {
+        ...(typeof request.generateAudio === "boolean" ? { generate_audio: request.generateAudio } : {}),
+        ratio,
+        references,
+        resolution: request.resolution,
+      };
+    }
+    return generateTask(this, "video", {
+      model: request.model,
+      prompt,
+      duration: request.duration,
+      resolution: request.resolution,
+      metadata,
+    });
+  },
+} satisfies ProviderDefinition<typeof rules>;
