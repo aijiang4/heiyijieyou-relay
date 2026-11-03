@@ -46,7 +46,16 @@ export default router.post(
       },
       status: () => fakeRes,
       send: (data: any) => {
-        submitError = JSON.stringify(data);
+        // success() 与 error() 都是通过 res.send() 输出的，靠 code 字段区分：
+        //   成功 → { code: 200, data: taskICode, message: "成功" }
+        //   失败 → { code: 400, data: null, message: "…" }
+        // 早期实现不管成功失败都写进 submitError，导致任务其实已提交、
+        // 也在正常扣费，接口却返回 400（调用方会以为失败而重试，造成重复扣费）。
+        if (data && typeof data === "object" && data.code === 200) {
+          if (data.data !== undefined && data.data !== null) taskICode = String(data.data);
+          return;
+        }
+        submitError = data?.message ?? JSON.stringify(data);
       },
     };
 

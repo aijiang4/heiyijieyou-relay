@@ -18,7 +18,9 @@ const sizeMap: Record<string, string> = {
 };
 
 const POLL_INTERVAL_MS = 2_000;
-const MAX_WAIT_MS = 5 * 60 * 1000;
+// nginx `location ^~ /v1/` 的 proxy_read_timeout 是 300s，后端留 60s 余量，
+// 让「图片生成超时」由本服务返回明确错误，而不是 nginx 先 504 掉。
+const MAX_WAIT_MS = 4 * 60 * 1000;
 
 export default router.post(
   "/",
@@ -65,7 +67,16 @@ export default router.post(
       },
       status: () => fakeRes,
       send: (data: any) => {
-        submitError = JSON.stringify(data);
+        // success() 与 error() 都是通过 res.send() 输出的，靠 code 字段区分：
+        //   成功 → { code: 200, data: taskICode, message: "成功" }
+        //   失败 → { code: 400, data: null, message: "…" }
+        // 早期实现不管成功失败都写进 submitError，导致任务其实已提交、
+        // 也在正常扣费，接口却返回 400（客户端会以为失败而重试，造成重复扣费）。
+        if (data && typeof data === "object" && data.code === 200) {
+          if (data.data !== undefined && data.data !== null) taskICode = String(data.data);
+          return;
+        }
+        submitError = data?.message ?? JSON.stringify(data);
       },
     };
 
