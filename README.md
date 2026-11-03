@@ -23,10 +23,11 @@
 
 ### 前置
 
-- **Node.js 24**（服务端运行时，服务器上位于 `/opt/node24/bin`）
+- **Node.js 24**（服务端运行时，生产服务器上位于 `/opt/node24/bin`，实测 v24.15.0）
 - **pnpm 10**（各包 `packageManager` 字段声明 `pnpm@10.33.0`）
 - **MySQL 5.7+**、**Redis**、**RabbitMQ**（消息队列任务回调链路）
 - systemd 单元：`tf-server-api`、`tf-api-mq`、`tf-api-admin`
+- 生产用 `tsx` 直接运行 TypeScript 源码（依赖 `tsx` 已在 `devDependencies` 中），无需预编译
 
 ### 安装与启动
 
@@ -38,22 +39,40 @@ cd ../api_admin && pnpm install --frozen-lockfile
 cd ../api_server_admin && pnpm install --frozen-lockfile
 cd ../api_web && pnpm install --frozen-lockfile
 
-# 构建前端
+# 构建前端（Vite，产物在 dist/，由 public_root 软链对外）
 cd ../api_web && pnpm build
 cd ../api_admin && pnpm build
 
-# 启动服务端
-cd ../server_api && NODE_ENV=prod node dist/index.js   # 或项目定义的启动脚本
-cd ../serve_api_mq && NODE_ENV=prod node dist/index.js
+# 启动服务端（生产环境用 tsx 直跑 TS 源码，无需预编译）
+cd ../server_api && NODE_ENV=prod node_modules/.bin/tsx src/app.ts
+cd ../serve_api_mq && NODE_ENV=prod node_modules/.bin/tsx src/app.ts
+cd ../api_server_admin && NODE_ENV=prod node_modules/.bin/tsx src/app.ts
 ```
 
-服务端的实际启动命令、端口与进程托管以生产环境的 systemd 单元为准：
+生产环境由 systemd 托管三个单元，实际 `ExecStart` 均为 `node_modules/.bin/tsx src/app.ts`，`NODE_ENV=prod`，`WorkingDirectory` 为对应包目录：
+
+| 单元 | 对应包 | 作用 |
+| --- | --- | --- |
+| `tf-server-api` | `server_api` | 业务 API：聊天、余额、价格、媒体生成与结算 |
+| `tf-api-mq` | `serve_api_mq` | RabbitMQ 消费端：轮询上游任务、回写结算与回调 |
+| `tf-api-admin` | `api_server_admin` | 管理后台服务端 |
 
 ```sh
-systemctl cat tf-server-api      # WorkingDirectory=.../packages/server_api
-systemctl cat tf-api-mq
-systemctl cat tf-api-admin
+systemctl cat tf-server-api
+systemctl restart tf-server-api
 ```
+
+各包可用的脚本：
+
+| 包 | 开发 | 生产 | 构建 | 类型检查 |
+| --- | --- | --- | --- | --- |
+| `server_api` | `pnpm dev` | `pnpm prod` | `pnpm build` | `pnpm lint` |
+| `serve_api_mq` | `pnpm dev` | `pnpm prod` | `pnpm build` | `pnpm lint` |
+| `api_server_admin` | `pnpm dev` | `pnpm prod` | `pnpm build` | `pnpm lint` |
+| `api_web` | `pnpm dev` | — | `pnpm build` | `pnpm type-check` |
+| `api_admin` | `pnpm dev` | `pnpm prod` | `pnpm build` | `pnpm type-check` |
+
+> `pnpm prod` 用的是 nodemon + tsx watch，只适合开发调试；生产由 systemd 直接跑 `tsx src/app.ts`。
 
 ### 环境变量
 
