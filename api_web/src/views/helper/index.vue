@@ -90,7 +90,7 @@ function buildModelTable(models: ModelItem[]) {
     .join("");
   if (!rows) return "<p>当前暂无可用模型。</p>";
   return (
-    "<table>" +
+    "<table class=\"modelTable\">" +
     "<thead><tr><th>模型代号</th><th>类型</th><th>计费方式</th><th>价格</th><th>说明</th></tr></thead>" +
     `<tbody>${rows}</tbody>` +
     "</table>"
@@ -206,6 +206,14 @@ async function getData() {
       th {
         background: #f5f6f9;
         font-weight: 600;
+      }
+    }
+
+    // 模型表前四列是短字段，不换行，否则会被说明列挤成竖排
+    :deep(table.modelTable) {
+      th:nth-child(-n + 4),
+      td:nth-child(-n + 4) {
+        white-space: nowrap;
       }
     }
 
