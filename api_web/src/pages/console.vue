@@ -105,7 +105,6 @@ import topUp from "@/assets/menu/wallet.svg";
 import order from "@/assets/menu/clipboard-list.svg";
 import receipt from "@/assets/home/ticket.svg";
 import consume from "@/assets/menu/search.svg";
-import help from "@/assets/menu/circle-alert.svg";
 import keyIcon from "@/assets/menu/key.svg";
 import documentIcon from "@/assets/menu/document.svg";
 import logo from "@/assets/logo.svg";
@@ -162,15 +161,9 @@ const btnList: { name: string; icon: string; path: string; url?: string }[] = [
     path: "/console/operationLog",
   },
   {
-    name: "帮助中心",
-    icon: help,
-    path: "/console/helper",
-  },
-  {
-    name: "在线文档",
+    name: "开发者文档",
     icon: documentIcon,
-    path: "/console/document",
-    url: "https://s.apifox.cn/d4e4c521-ca1e-4bdd-bc75-d004a5c83249",
+    path: "/console/helper",
   },
 ];
 function handleMenuClick(menu: (typeof btnList)[number]) {
