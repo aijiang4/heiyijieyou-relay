@@ -2,6 +2,7 @@
   <div class="loginContainer">
     <div class="loginLeft">
       <div class="loginHeader">
+        <img class="loginLogo" :src="logo" alt="何以解忧API" />
         <h1 class="loginTitle">
           登录到
           <br />
@@ -42,6 +43,7 @@ import type { FormRules, SubmitContext } from "tdesign-vue-next";
 import { MessagePlugin } from "tdesign-vue-next";
 import { useRouter, useRoute } from "vue-router";
 import axios from "@/utils/axios";
+import logo from "@/assets/logo.svg";
 import useUserStore from "@/stores/user";
 
 const router = useRouter();
@@ -112,6 +114,13 @@ async function onSubmit({ validateResult }: SubmitContext) {
 
     .loginHeader {
       margin-bottom: 40px;
+
+      .loginLogo {
+        width: 56px;
+        height: 56px;
+        display: block;
+        margin-bottom: 20px;
+      }
 
       .loginTitle {
         font-size: 36px;

@@ -4,7 +4,7 @@
       <div class="logoBox fc ac">
         <t-button class="userBtn" variant="outline" shape="round" size="large">
           <template #icon>
-            <i-application-menu theme="outline" />
+            <img :src="logo" class="brandLogo" alt="何以解忧API" />
           </template>
             <span v-if="!shrink" class="logoText">何以解忧API</span>
         </t-button>
@@ -108,6 +108,7 @@ import consume from "@/assets/menu/search.svg";
 import help from "@/assets/menu/circle-alert.svg";
 import keyIcon from "@/assets/menu/key.svg";
 import documentIcon from "@/assets/menu/document.svg";
+import logo from "@/assets/logo.svg";
 import notice from "@/pages/notice.vue";
 import userDialog from "@/views/user/index.vue";
 import axios from "@/utils/axios";
@@ -362,6 +363,11 @@ onMounted(() => {
       .userBtn {
         width: 100%;
         overflow: hidden;
+        .brandLogo {
+          width: 22px;
+          height: 22px;
+          display: block;
+        }
         .logoText {
           font-size: 15px;
           font-weight: 600;
