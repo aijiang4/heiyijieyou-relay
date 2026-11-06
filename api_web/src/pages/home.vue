@@ -2,7 +2,7 @@
   <div class="home">
     <header role="banner">
       <nav class="tabber f ac jb" aria-label="主导航">
-        <div class="logoBox" aria-label="何以解忧API logo">logo</div>
+        <div class="logoBox" aria-label="何以解忧API logo"><img :src="logo" alt="何以解忧API" /></div>
         <div class="modelTab ac jb" role="menubar">
           <span v-for="(item, index) in spanList" :key="index" role="menuitem">{{ item.name }}</span>
         </div>
@@ -567,6 +567,12 @@ function gotoLogin() {
     height: 60px;
     padding: 0 10px;
     .logoBox {
+      display: flex;
+      align-items: center;
+      img {
+        display: block;
+        height: 28px;
+      }
     }
     .modelTab {
       width: 25%;
