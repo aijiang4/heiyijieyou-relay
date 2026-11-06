@@ -1,0 +1,288 @@
+<!--
+  开发者文档源文件（HTML）。
+
+  这份文档的线上载体是数据库表 t_helpCenter 的 helpCenter 字段，
+  由管理后台「帮助中心」编辑器（api_admin/src/views/helpCenter/index.vue）读写。
+  本文件是该内容的版本化副本，用于代码评审与内容备份。
+
+  同步方式：
+  1. 管理后台「帮助中心」粘贴本文件内容（去掉最外层注释）并保存；或
+  2. 直接写库：UPDATE t_helpCenter SET helpCenter = '<本文件内容>' WHERE id = 2;
+
+  约定：
+  - 占位符 @@MODEL_TABLE@@ 会被用户端「开发者文档」页在渲染时替换成当前在售模型表格，
+    因此模型上下架不需要改这份文档。
+  - 不要把平台密钥、账号等敏感信息写进文档。
+-->
+<h1>开发者文档</h1>
+<p>本文档说明如何把「何以解忧API」接入你的应用，以及当前可调用的模型与调用方式。所有接口均为 <strong>HTTPS</strong>，兼容 OpenAI 协议约定。</p>
+
+<h2>一、接入准备</h2>
+<ol>
+  <li><strong>注册账号</strong>：打开用户端 <a href="https://api.fcgjsm.com/user/">api.fcgjsm.com/user</a>，用手机号注册并登录。</li>
+  <li><strong>充值</strong>：进入「充值中心」选择套餐完成充值，账户余额用于抵扣调用费用。</li>
+  <li><strong>创建 API Key</strong>：进入「管理Key」新建一枚密钥，形如 <code>sk-xxxxxxxxxxxxxxxx</code>。密钥只在创建时完整展示，请妥善保管。</li>
+</ol>
+<blockquote><p>API Key 属于你的账户凭据，等同于密码。请勿写进前端代码、公开仓库或日志；一旦泄露请立即在「管理Key」中禁用并重建。</p></blockquote>
+
+<h2>二、Base URL 与鉴权</h2>
+<p>所有接口的 Base URL：</p>
+<pre><code>https://api.fcgjsm.com/v1</code></pre>
+<p>每个请求都要带上你的 API Key，放在 <code>Authorization</code> 头里，格式为 <code>Bearer</code> 加一个空格再加密钥：</p>
+<pre><code>Authorization: Bearer sk-xxxxxxxxxxxxxxxx</code></pre>
+<p>除 <code>/v1/models</code> 与 <code>/voice/list</code> 外，其余接口都需要鉴权。未携带或密钥无效会返回 <code>401</code>。</p>
+
+<h3>统一响应格式</h3>
+<p>除个别兼容 OpenAI 原生格式的接口外，平台返回统一包封：</p>
+<pre><code>{
+  "code": 200,
+  "data": {},
+  "message": "成功"
+}</code></pre>
+<table>
+  <thead><tr><th>字段</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>code</td><td>200 表示成功，400 表示业务失败</td></tr>
+    <tr><td>data</td><td>业务数据，具体结构随接口而定</td></tr>
+    <tr><td>message</td><td>结果描述；失败时为可直接展示给用户的错误原因</td></tr>
+  </tbody>
+</table>
+
+<h2>三、文本对话</h2>
+<p>接口 <code>POST /v1/chat/completions</code>，与 OpenAI Chat Completions 完全兼容，支持流式与非流式。</p>
+
+<h3>3.1 cURL 调用</h3>
+<pre><code>curl -X POST https://api.fcgjsm.com/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxxxxxxxxxxxxxxx" \
+  -d '{
+    "model": "deepseek-flash",
+    "messages": [
+      { "role": "system", "content": "你是一个乐于助人的助手。" },
+      { "role": "user", "content": "用一句话介绍你自己。" }
+    ],
+    "stream": false
+  }'</code></pre>
+
+<h3>3.2 Python（OpenAI SDK）</h3>
+<pre><code>from openai import OpenAI
+
+client = OpenAI(
+    api_key="sk-xxxxxxxxxxxxxxxx",
+    base_url="https://api.fcgjsm.com/v1",
+)
+
+response = client.chat.completions.create(
+    model="deepseek-flash",
+    messages=[
+        { "role": "user", "content": "用一句话介绍你自己。" }
+    ],
+)
+print(response.choices[0].message.content)</code></pre>
+
+<h3>3.3 Node.js（OpenAI SDK）</h3>
+<pre><code>import OpenAI from "openai";
+
+const client = new OpenAI({
+  apiKey: "sk-xxxxxxxxxxxxxxxx",
+  baseURL: "https://api.fcgjsm.com/v1",
+});
+
+const completion = await client.chat.completions.create({
+  model: "deepseek-flash",
+  messages: [{ role: "user", content: "用一句话介绍你自己。" }],
+});
+console.log(completion.choices[0].message.content);</code></pre>
+
+<h3>3.4 流式输出</h3>
+<p>把 <code>stream</code> 设为 <code>true</code>，服务端以 SSE 逐段返回，最后以 <code>data: [DONE]</code> 结束。</p>
+<pre><code>curl -N -X POST https://api.fcgjsm.com/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxxxxxxxxxxxxxxx" \
+  -d '{
+    "model": "deepseek-flash",
+    "messages": [{ "role": "user", "content": "写一首关于夏天的短诗。" }],
+    "stream": true
+  }'</code></pre>
+<p>Python 流式示例：</p>
+<pre><code>from openai import OpenAI
+
+client = OpenAI(api_key="sk-xxxxxxxxxxxxxxxx", base_url="https://api.fcgjsm.com/v1")
+stream = client.chat.completions.create(
+    model="deepseek-flash",
+    messages=[{ "role": "user", "content": "写一首关于夏天的短诗。" }],
+    stream=True,
+)
+for chunk in stream:
+    if chunk.choices and chunk.choices[0].delta.content:
+        print(chunk.choices[0].delta.content, end="", flush=True)</code></pre>
+
+<h2>四、图片生成</h2>
+
+<h3>4.1 同步生成（OpenAI 兼容）</h3>
+<p>接口 <code>POST /v1/images/generations</code>。提交后会等待生成完成再返回，最长等待约 4 分钟。</p>
+<pre><code>curl -X POST https://api.fcgjsm.com/v1/images/generations \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxxxxxxxxxxxxxxx" \
+  -d '{
+    "model": "gpt-image-2",
+    "prompt": "一只戴着宇航员头盔的橘猫，写实摄影风格",
+    "size": "1024x1024"
+  }'</code></pre>
+<p>返回：</p>
+<pre><code>{
+  "created": 1762300000,
+  "data": [{ "url": "https://.../generated-image.png" }]
+}</code></pre>
+<p>Python 示例：</p>
+<pre><code>from openai import OpenAI
+
+client = OpenAI(api_key="sk-xxxxxxxxxxxxxxxx", base_url="https://api.fcgjsm.com/v1")
+result = client.images.generate(
+    model="gpt-image-2",
+    prompt="一只戴着宇航员头盔的橘猫，写实摄影风格",
+    size="1024x1024",
+)
+print(result.data[0].url)</code></pre>
+<p>参数说明：</p>
+<table>
+  <thead><tr><th>参数</th><th>必填</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>model</td><td>是</td><td>模型代号，见下方模型清单</td></tr>
+    <tr><td>prompt</td><td>是</td><td>提示词</td></tr>
+    <tr><td>size</td><td>否</td><td>尺寸，如 1024x1024；建议使用清单中支持的尺寸</td></tr>
+    <tr><td>image</td><td>否</td><td>参考图 URL 数组，用于图生图</td></tr>
+  </tbody>
+</table>
+
+<h3>4.2 异步生成（提交 + 轮询）</h3>
+<p>需要自己控制等待逻辑时，使用异步接口：先提交拿任务 ID，再轮询查询结果。</p>
+<p>第一步，提交任务 <code>POST /v1/image/generateImage</code>：</p>
+<pre><code>curl -X POST https://api.fcgjsm.com/v1/image/generateImage \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxxxxxxxxxxxxxxx" \
+  -d '{
+    "model": "gpt-image-2",
+    "prompt": "水墨风格的远山，一轮红日",
+    "size": "1024x1024"
+  }'</code></pre>
+<p>返回 <code>data</code> 即任务 ID（taskICode）：</p>
+<pre><code>{ "code": 200, "data": "b3f1c0de-....", "message": "成功" }</code></pre>
+<p>第二步，轮询结果 <code>POST /v1/image/getImageStatus</code>：</p>
+<pre><code>curl -X POST https://api.fcgjsm.com/v1/image/getImageStatus \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxxxxxxxxxxxxxxx" \
+  -d '{ "taskICode": "b3f1c0de-...." }'</code></pre>
+<p>返回：</p>
+<pre><code>{
+  "code": 200,
+  "data": { "status": "success", "id": "b3f1c0de-....", "data": "https://.../image.png" },
+  "message": "成功"
+}</code></pre>
+<p><code>status</code> 取值为 <code>running</code>（生成中）、<code>success</code>（已完成）、<code>failed</code>（失败，<code>failReason</code> 为失败原因）。建议每 2 秒轮询一次。</p>
+
+<h2>五、视频生成</h2>
+<p>视频任务耗时较长，一律使用异步接口。</p>
+<p>第一步，提交任务 <code>POST /v1/video/generateVideo</code>：</p>
+<pre><code>curl -X POST https://api.fcgjsm.com/v1/video/generateVideo \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxxxxxxxxxxxxxxx" \
+  -d '{
+    "model": "metaso-MiniMax-H3-768P",
+    "prompt": "镜头缓缓推进，穿过一片金色的麦田",
+    "duration": 6,
+    "resolution": "768P"
+  }'</code></pre>
+<p>返回 <code>data</code> 即任务 ID。第二步，轮询 <code>POST /v1/video/getVideoStatus</code>：</p>
+<pre><code>curl -X POST https://api.fcgjsm.com/v1/video/getVideoStatus \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxxxxxxxxxxxxxxx" \
+  -d '{ "taskICode": "b3f1c0de-...." }'</code></pre>
+<p>返回结构与图片轮询一致，<code>status</code> 为 <code>success</code> 时，<code>data</code> 字段是视频文件地址。</p>
+<p>参数说明：</p>
+<table>
+  <thead><tr><th>参数</th><th>必填</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>model</td><td>是</td><td>模型代号，见下方模型清单</td></tr>
+    <tr><td>prompt</td><td>是</td><td>提示词</td></tr>
+    <tr><td>duration</td><td>否</td><td>时长（秒），取值范围见清单</td></tr>
+    <tr><td>resolution</td><td>否</td><td>分辨率，如 768P、2K</td></tr>
+    <tr><td>images</td><td>否</td><td>首帧 / 尾帧图片地址数组，用于图生视频</td></tr>
+  </tbody>
+</table>
+
+<h2>六、语音合成</h2>
+<p>接口 <code>POST /v1/tts/create</code> 提交，<code>POST /v1/tts/getAudioStatus</code> 取结果。</p>
+<pre><code>curl -X POST https://api.fcgjsm.com/v1/tts/create \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxxxxxxxxxxxxxxx" \
+  -d '{
+    "model": "speech-2.8-hd",
+    "text": "欢迎使用何以解忧API，接入文档就在这里。",
+    "voice": "male-qn-qingse",
+    "format": "mp3"
+  }'</code></pre>
+<p>返回 <code>data</code> 即任务 ID。轮询：</p>
+<pre><code>curl -X POST https://api.fcgjsm.com/v1/tts/getAudioStatus \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxxxxxxxxxxxxxxx" \
+  -d '{ "taskICode": "b3f1c0de-...." }'</code></pre>
+<p>返回：</p>
+<pre><code>{
+  "code": 200,
+  "data": { "status": "success", "id": "b3f1c0de-....", "audio": "base64 音频数据" },
+  "message": "成功"
+}</code></pre>
+<p>参数说明：</p>
+<table>
+  <thead><tr><th>参数</th><th>必填</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>model</td><td>是</td><td>模型代号，见下方模型清单</td></tr>
+    <tr><td>text</td><td>是</td><td>要合成的文本</td></tr>
+    <tr><td>voice</td><td>否</td><td>音色 ID，不填则用平台默认音色</td></tr>
+    <tr><td>format</td><td>否</td><td>音频格式，如 mp3</td></tr>
+    <tr><td>sampleRate</td><td>否</td><td>采样率，如 32000</td></tr>
+    <tr><td>speechRate</td><td>否</td><td>语速，-50 到 100</td></tr>
+    <tr><td>loudnessRate</td><td>否</td><td>音量，-50 到 100</td></tr>
+    <tr><td>pitchRate</td><td>否</td><td>音调，-12 到 12</td></tr>
+  </tbody>
+</table>
+<p>可用音色列表接口 <code>GET /voice/list</code>，无需鉴权。</p>
+
+<h2>七、当前可用模型</h2>
+<p>下表为平台当前在售模型，随上架调整自动同步。</p>
+<p>@@MODEL_TABLE@@</p>
+
+<h2>八、辅助接口</h2>
+<table>
+  <thead><tr><th>接口</th><th>鉴权</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>GET /v1/models</td><td>不需要</td><td>模型列表，返回 OpenAI 兼容结构，可用 type 参数筛选 text、image、video、audio</td></tr>
+    <tr><td>POST /v1/price</td><td>需要</td><td>查询指定模型的计费方式与单价，请求体为 { "model": "模型代号" }</td></tr>
+    <tr><td>GET /v1/balance</td><td>需要</td><td>查询当前账户余额</td></tr>
+    <tr><td>GET /voice/list</td><td>不需要</td><td>可用音色列表</td></tr>
+    <tr><td>POST /v1/file/upload</td><td>需要</td><td>上传本地文件换取可访问的地址，用于参考图等场景</td></tr>
+  </tbody>
+</table>
+
+<h2>九、计费与结算</h2>
+<ul>
+  <li><strong>按量计费</strong>（语言模型）：按输入、输出的 token 数量计费，单价见模型清单。</li>
+  <li><strong>按次计费</strong>（图片、音频）：每成功生成一次扣一次费用。</li>
+  <li><strong>按秒计费</strong>（视频）：按生成时长扣费。</li>
+  <li>任务提交后会先预扣，生成成功后按实际结果结算；<strong>失败自动退回</strong>，无需手工申请退款。</li>
+  <li>调用明细可在用户端「消耗查询」与「订单列表」中查看。</li>
+</ul>
+
+<h2>十、常见问题</h2>
+<table>
+  <thead><tr><th>现象</th><th>处理方式</th></tr></thead>
+  <tbody>
+    <tr><td>返回 401，提示 apikey 不存在</td><td>确认 Authorization 头为 Bearer 加空格加密钥，且密钥未被禁用</td></tr>
+    <tr><td>返回 400，提示余额不足</td><td>到用户端充值中心充值后重试</td></tr>
+    <tr><td>提示模型不存在</td><td>模型代号需与清单完全一致，注意大小写；下架模型不可调用</td></tr>
+    <tr><td>轮询一直返回 running</td><td>视频与图片生成通常在 1 到 3 分钟内完成，超过 10 分钟可到订单列表查看失败原因</td></tr>
+    <tr><td>文本流式中途断开</td><td>客户端断开时会按已下发的内容结算，可适当调大 HTTP 客户端超时时间</td></tr>
+  </tbody>
+</table>
+<blockquote><p>接入过程中遇到问题，可先对照本文档排查；仍无法解决时联系客服并提供任务 ID，可加速定位。</p></blockquote>
