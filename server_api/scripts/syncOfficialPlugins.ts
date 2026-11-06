@@ -50,6 +50,8 @@ type OfficialPlugin = {
   link?: string;
   fileName?: string;
   fileHash?: string;
+  /** 官网发布时间（官网每次发新版本都会新建一条记录） */
+  creationTime?: number;
   coverKey?: string | null;
   demoVideoKey?: string | null;
   coverUrl?: string;
@@ -280,6 +282,9 @@ async function main() {
 
     const now = Date.now();
     const existing = await knex("t_plugin").where({ type, identifier }).first();
+    // ACT: 官网每次发新版本都会新建一条记录，它的 creationTime 就是官网的发布时刻。
+    // 用它当 updateTime，市场按更新时间倒序就能把新上架/新版本的插件顶到第一页。
+    const publishTime = typeof item.creationTime === "number" ? item.creationTime : null;
     const row = {
       identifier,
       name,
@@ -295,8 +300,9 @@ async function main() {
       tags: Array.isArray(item.tags) && item.tags.length ? JSON.stringify(item.tags) : null,
       state: 1,
       source: "official",
+      updateTime: publishTime ?? now,
     };
-    const fields = ["identifier", "name", "type", "version", "desc", "supplier", "link", "fileName", "coverUrl", "demoVideoUrl", "tags", "state"];
+    const fields = ["identifier", "name", "type", "version", "desc", "supplier", "link", "fileName", "coverUrl", "demoVideoUrl", "tags", "state", "updateTime"];
     const same = Boolean(existing) && fields.every(field => normalize(existing[field]) === normalize(row[field as keyof typeof row]));
     if (same) {
       unchanged += 1;
@@ -304,7 +310,7 @@ async function main() {
     } else if (dryRun) {
       console.log(`试跑模式：将会${existing ? "更新" : "写入"} ${name}`);
     } else if (existing) {
-      await knex("t_plugin").where("id", existing.id).update({ ...row, updateTime: now });
+      await knex("t_plugin").where("id", existing.id).update(row);
       updated += 1;
       console.log(`已更新 ${name}（id=${existing.id}）`);
     } else {

@@ -77,6 +77,9 @@ export default router.post(
         "t_plugin.state",
         "t_plugin.rejectReason",
       )
+      // ACT: 最近有更新的插件排在前面，用户打开市场就能直接看到新上架和新版本的插件。
+      // 同步脚本只在内容真的变化时才更新 updateTime，所以这个顺序对没变化的插件是稳定的。
+      .orderBy("t_plugin.updateTime", "desc")
       .orderBy("t_plugin.id", "asc")
       .limit(limit)
       .offset((page - 1) * limit);
