@@ -199,7 +199,7 @@ export default {
       label: "Muse 视频 720P",
       type: "video",
       mode: ["text", ["imageReference:9"]],
-      audio: "required",
+      audio: true,
       durationResolutionMap: [{ duration: [10], resolution: ["720P"] }],
     },
     {
