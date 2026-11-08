@@ -1,6 +1,6 @@
 import knex from "../knex";
 import { actualPrice as actualDeduction } from "./deduction";
-import { getModelBilling, calcBilling2, buildRecordObj, bnCeil, deepGet, getUserModelDiscount } from "./config";
+import { getModelBilling, calcBilling2, buildRecordObj, bnCeil, deepGet, getUserModelDiscount, pickTokenTier } from "./config";
 import type { TokenType, BillintType, FixedType, DurationType, RuleType, ModelData, StaircaseType } from "./config";
 import { countImageResults, resolveBilledImageCount } from "./imageCount";
 import { logger } from "@/core/logger";
@@ -111,7 +111,7 @@ function settleTextPrice(
       // 按量 token 计费：从 response 提取并精细区分各类 token
       const data = billingData as TokenType["billingData"];
 
-      const { netInputTokens, outputTokens, reasoningTokens, cachedReadTokens, cachedWriteTokens } = extractTextUsage(response);
+      const { inputTokens, netInputTokens, outputTokens, reasoningTokens, cachedReadTokens, cachedWriteTokens } = extractTextUsage(response);
       logger.http.debug(
         ["文本", "按量计费"],
         `净输入token：${netInputTokens},输出token：${outputTokens},思考token：${reasoningTokens},缓存读token：${cachedReadTokens},缓存写token：${cachedWriteTokens},`,
@@ -119,21 +119,33 @@ function settleTextPrice(
 
       const { cacheRead, cacheWrite } = cachedRatio;
 
+      // ACT: 上游按「请求总输入 token」分档定价时（gpt-6.1 系列超过 272k 输入单价翻倍），
+      // 必须按同一档位取价，否则长上下文请求会亏一半。
+      const tier = pickTokenTier(data.tiers, inputTokens);
+      const inputPrice = tier?.inputPrice ?? data.inputPrice;
+      const outputPrice = tier?.outputPrice ?? data.outputPrice;
+      if (tier) {
+        logger.http.debug(
+          ["文本", "按量计费"],
+          `命中阶梯单价：输入≤${tier.upToInputTokens}，输入价${inputPrice}，输出价${outputPrice}`,
+        );
+      }
+
       // 净输入 token（已扣除缓存读/写 token），按全价计费
-      const inputCost = bignumber(netInputTokens).times(data.inputPrice);
+      const inputCost = bignumber(netInputTokens).times(inputPrice);
 
       // 输出 token 扣除推理 token（reasoningTokens ⊆ outputTokens），避免重复计费
       const netOutputTokens = Math.max(outputTokens - reasoningTokens, 0);
-      const outputCost = bignumber(netOutputTokens).times(data.outputPrice);
+      const outputCost = bignumber(netOutputTokens).times(outputPrice);
 
       // 推理 token 按 output 价格计价
-      const reasoningCost = bignumber(reasoningTokens).times(data.outputPrice);
+      const reasoningCost = bignumber(reasoningTokens).times(outputPrice);
 
       // 缓存读取 token 享受输入价格折扣
-      const cachedReadCost = bignumber(cachedReadTokens).times(data.inputPrice).times(cacheRead);
+      const cachedReadCost = bignumber(cachedReadTokens).times(inputPrice).times(cacheRead);
 
       // 缓存写入 token 按输入价格计价
-      const cachedWriteCost = bignumber(cachedWriteTokens).times(data.inputPrice).times(cacheWrite);
+      const cachedWriteCost = bignumber(cachedWriteTokens).times(inputPrice).times(cacheWrite);
 
       const rawTotal = inputCost.plus(outputCost).plus(reasoningCost).plus(cachedReadCost).plus(cachedWriteCost).dividedBy(1000000);
 
@@ -207,12 +219,22 @@ function settleImagePrice(billing: BillintType, response: any, reqParams?: Recor
 
   switch (type) {
     case 0: {
-      // 按 token 计费（部分图片模型返回 token 用量）
-      const { inputTokens } = extractImageUsage(response);
-      logger.http.debug(["图片", "按量计费"], `实际token数:${inputTokens}`);
-      if (inputTokens > 0) {
+      // ACT: 图片模型按量计费：文本输入 / 参考图输入 / 图片输出 三类 token 分别计价。
+      const { inputTokens, outputTokens, imageInputTokens, imageOutputTokens } = extractImageUsage(response);
+      logger.http.debug(
+        ["图片", "按量计费"],
+        `输入token:${inputTokens},参考图输入token:${imageInputTokens},输出token:${outputTokens},图片输出token:${imageOutputTokens}`,
+      );
+      if (inputTokens > 0 || outputTokens > 0) {
         const data = billingData as TokenType["billingData"];
-        const priceInYuan = bignumber(inputTokens).times(data.inputPrice).dividedBy(1000000).toNumber();
+        const imageInputPrice = data.imageInputPrice ?? data.inputPrice;
+        const textInputTokens = Math.max(inputTokens - imageInputTokens, 0);
+        const priceInYuan = bignumber(textInputTokens)
+          .times(data.inputPrice)
+          .plus(bignumber(imageInputTokens).times(imageInputPrice))
+          .plus(bignumber(imageOutputTokens).times(data.outputPrice))
+          .dividedBy(1000000)
+          .toNumber();
         return priceInYuan;
       }
       return 5;
@@ -327,6 +349,14 @@ function settleVideoPrice(billing: BillintType, response: any, reqParams?: Recor
 function extractImageUsage(response: any) {
   //   const raw: Record<string, any> = {};
 
+  // ACT: 图片模型按量计费时，上游 usage 藏在任务体的 data.usage 里（APIMart 等异步任务供应商），
+  // 先定位真正的 usage 对象，再在它内部按名字取各类 token，避免在整棵响应树上盲搜。
+  const usageSource =
+    deepGet<any>(response, "output.data.usage") ??
+    deepGet<any>(response, "data.usage") ??
+    deepGet<any>(response, "usage") ??
+    response;
+
   // 图片张数与结算口径保持一致（从上游响应里解析真实张数）
   const count = countImageResults(response) || 1;
 
@@ -334,8 +364,8 @@ function extractImageUsage(response: any) {
   const size = deepGet<string>(response, "size") ?? "";
   const quality = deepGet<string>(response, "quality") ?? deepGet<string>(response, "data[0].quality") ?? "standard";
   // 部分平台返回 usage
-  const inputTokens = deepGet<number>(response, "prompt_tokens") ?? deepGet<number>(response, "input_tokens") ?? 0;
-  const outputTokens = deepGet<number>(response, "completion_tokens") ?? deepGet<number>(response, "output_tokens") ?? 0;
+  const inputTokens = deepGet<number>(usageSource, "prompt_tokens") ?? deepGet<number>(usageSource, "input_tokens") ?? 0;
+  const outputTokens = deepGet<number>(usageSource, "completion_tokens") ?? deepGet<number>(usageSource, "output_tokens") ?? 0;
 
   //   Object.assign(raw, {
   //     model: _.get(response, "model"),
@@ -351,10 +381,17 @@ function extractImageUsage(response: any) {
   // 防止 usage 丢失导致白嫖：如果 token 字段都为 0，设置默认值
   const hasAnyToken = inputTokens > 0 || outputTokens > 0;
 
+  // ACT: 图片 token 分为三类：文本 prompt 输入、参考图输入、图片输出，三者单价不同需分别计价。
+  const imageInputTokens = deepGet<number>(usageSource, "input_tokens_details.image_tokens") ?? 0;
+
   return {
     count,
     inputTokens: hasAnyToken ? inputTokens : 10,
     outputTokens: hasAnyToken ? outputTokens : 10,
+    /** 参考图输入 token（input_tokens_details.image_tokens） */
+    imageInputTokens: Math.min(imageInputTokens, hasAnyToken ? inputTokens : imageInputTokens),
+    /** 图片输出 token（output_tokens_details.image_tokens），缺省退回总输出 token */
+    imageOutputTokens: deepGet<number>(usageSource, "output_tokens_details.image_tokens") || (hasAnyToken ? outputTokens : 10),
     quality,
     size,
   };
@@ -379,7 +416,14 @@ function extractTextUsage(response: any): {
   const totalTokens = deepGet<number>(usage, "total_tokens") || inputTokens + outputTokens;
   const reasoningTokens = deepGet<number>(usage, "reasoning_tokens") || 0;
   const cachedReadTokens = deepGet<number>(usage, "cached_tokens") || deepGet<number>(usage, "cache_read_input_tokens") || 0;
-  const cachedWriteTokens = deepGet<number>(usage, "cache_creation_input_tokens") || deepGet<number>(usage, "cache_creation_tokens") || 0;
+  // ACT: OpenAI 风格的用量把「缓存写入」放在 prompt_tokens_details.cache_write_tokens，
+  // 与 Anthropic 的 cache_creation_input_tokens 是同一个含义。漏读会让缓存写 token
+  // 按普通输入价计费（上游按 cache_write 价计，比输入价贵 25%），造成少收。
+  const cachedWriteTokens =
+    deepGet<number>(usage, "cache_creation_input_tokens") ||
+    deepGet<number>(usage, "cache_creation_tokens") ||
+    deepGet<number>(usage, "cache_write_tokens") ||
+    0;
 
   //特殊情况 claude 5分钟写入和1小时写入
   const claudeCacheCreation5mTokens =

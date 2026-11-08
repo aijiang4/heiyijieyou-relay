@@ -15,8 +15,53 @@ export type TokenType = {
   billingData: {
     inputPrice: number;
     outputPrice: number;
+    /**
+     * 图片输入 token 单价（元/百万）。仅图片按量计费用：
+     * 图片模型的输入 token 分为「文本 prompt」与「参考图」两类，参考图更贵，需要单独定价。
+     * 缺省时回退到 inputPrice。
+     */
+    imageInputPrice?: number;
+    /**
+     * 图片按量计费的**预扣**单价表（元/张），按分辨率分档。
+     * 预扣发生在拿到上游真实 token 之前，只能估算；结算时按真实 token 多退少补。
+     * 键为 resolution（1k / 2k / 4k），缺省用 preDeductDefault。
+     */
+    preDeductByResolution?: Record<string, number>;
+    /** 图片按量计费的默认预扣单价（元/张），缺省 0.3 */
+    preDeductDefault?: number;
+    /**
+     * 阶梯单价（可选）：上游按「请求总输入 token」分档定价时使用。
+     * 例如 gpt-6.1 系列 input_tokens ≤ 272000 为一档，超过则为另一档（单价翻倍）。
+     * 命中规则：按 upToInputTokens 升序，取第一个满足 inputTokens ≤ upToInputTokens 的档位；
+     * 都不命中时取最后一档。缺省时统一用 inputPrice / outputPrice。
+     */
+    tiers?: {
+      upToInputTokens: number;
+      inputPrice: number;
+      outputPrice: number;
+    }[];
   };
 };
+
+/**
+ * 按总输入 token 选取阶梯单价。
+ * @param tiers 阶梯配置，可为空
+ * @param inputTokens 请求的总输入 token（含缓存命中）
+ * @returns 命中的阶梯；未配置时返回 null（调用方回退到基础单价）
+ */
+export function pickTokenTier(
+  tiers: TokenType["billingData"]["tiers"],
+  inputTokens: number,
+): { upToInputTokens: number; inputPrice: number; outputPrice: number } | null {
+  if (!tiers || !Array.isArray(tiers) || tiers.length === 0) return null;
+  const sorted = [...tiers].sort((a, b) => Number(a.upToInputTokens) - Number(b.upToInputTokens));
+  const tokens = Number.isFinite(inputTokens) ? inputTokens : 0;
+  for (const tier of sorted) {
+    const upTo = Number(tier.upToInputTokens);
+    if (!Number.isFinite(upTo) || tokens <= upTo) return tier;
+  }
+  return sorted[sorted.length - 1];
+}
 // 按秒计费
 export type DurationType = {
   type: 2;

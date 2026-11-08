@@ -44,7 +44,7 @@ const generateText = (openaiOptions: any): ReturnAllBody | null => {
 };
 
 // ── generateImage（图片生成）───────────────────────────────────────────────
-// 支持 GPT-Image-1/1.5/2、GPT-Image-2.5-flare/sunburst、Nano-Banana 等
+// 支持 GPT-Image-1/1.5/2、GPT-Image-2.5-flare/sunburst、GPT-Image-2.6-flare/sunburst 等
 // 提交：POST /v1/images/generations → { code:200, data:[{task_id}] }
 // 轮询：GET  /v1/tasks/{task_id}   → { code:200, data:{status,result:{images:[{url}]}} }
 const generateImage = (data: {
@@ -60,18 +60,44 @@ const generateImage = (data: {
     prompt: data.prompt,
   };
 
-  // 比例 / 尺寸
-  if (data.size) body.size = data.size;
+  // ACT: 上游 size 只接受比例或精确像素，1K/2K/4K 属于 resolution，两者不能混用。
+  const rawSize = typeof data.size === "string" ? data.size.trim() : "";
+  if (/^\d+(\.\d+)?k$/i.test(rawSize)) {
+    // K 值 → resolution；size 用比例，缺省交给上游自选
+    body.resolution = rawSize.toLowerCase();
+    body.size = data.metadata?.aspectRatio ?? "auto";
+  } else if (rawSize) {
+    body.size = rawSize;
+  }
+  if (data.metadata?.aspectRatio) body.size = data.metadata.aspectRatio;
   // 生成数量
   if (data.n) body.n = data.n;
   // 参考图（图生图）
   if (data.images?.length) body.image_urls = data.images.filter(Boolean);
-  // GPT-Image-2.5 特有字段
+  // GPT-Image-2.5 / 2.6 共有字段
   if (data.metadata?.resolution) body.resolution = data.metadata.resolution;
   if (data.metadata?.quality) body.quality = data.metadata.quality;
   if (data.metadata?.output_format) body.output_format = data.metadata.output_format;
   if (data.metadata?.background) body.background = data.metadata.background;
   if (data.metadata?.mask_url) body.mask_url = data.metadata.mask_url;
+  // GPT-Image-2.6 专有字段
+  if (data.metadata?.complexity) body.complexity = data.metadata.complexity;
+  if (data.metadata?.output_compression !== undefined) body.output_compression = data.metadata.output_compression;
+  if (data.metadata?.moderation) body.moderation = data.metadata.moderation;
+  if (data.metadata?.safety_identifier) body.safety_identifier = data.metadata.safety_identifier;
+  // GIF 动图：frame_count / frame_duration_ms
+  if (data.metadata?.frame_count !== undefined) body.frame_count = data.metadata.frame_count;
+  if (data.metadata?.frame_duration_ms !== undefined) body.frame_duration_ms = data.metadata.frame_duration_ms;
+  // SVG 矢量图：必须指定有文本 token 定价的模型
+  if (data.metadata?.svg?.model) {
+    body.svg = {
+      model: data.metadata.svg.model,
+      ...(data.metadata.svg.reasoning ? { reasoning: data.metadata.svg.reasoning } : {}),
+    };
+  }
+  // 标注引导编辑：markup_url 优先，其次 markup
+  if (data.metadata?.markup_url) body.markup_url = data.metadata.markup_url;
+  else if (data.metadata?.markup) body.markup = data.metadata.markup;
 
   return {
     method: "POST",

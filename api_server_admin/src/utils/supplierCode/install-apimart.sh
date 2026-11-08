@@ -1,6 +1,10 @@
 #!/bin/bash
 # APIMart 供应商完整安装脚本 v2（视频+图片+文本）
-# 支持: Grok视频、MiniMax-H3视频、GPT-Image-2.5图片、DeepSeek LLM
+# 支持: Grok视频、MiniMax-H3视频、GPT-Image-2.5/2.6图片、DeepSeek/GPT-6.1 LLM
+#
+# ⚠️ 警告：这是一次性「全新安装」脚本，会先 DELETE FROM t_model WHERE supplierId=APIMart
+#    再按下面的清单全量重插。在线上实例跑它会抹掉管理员手工做的模型增删/调价，
+#    请只在全新数据库上使用；线上增量改动请走定点 UPDATE / UPSERT。
 set -e
 
 DB_HOST=127.0.0.1
@@ -208,6 +212,30 @@ $MYSQL -e "INSERT INTO t_model
     1, 1, 1, 'deductSent', 1);"
 echo "  ✓ GPT-Image-2 (0.20元/张)"
 
+# GPT-Image-2.6-Flare（按量 token 计费：文本输入 28.8 + 参考图输入 46.08 + 图片输出 172.8 元/百万）
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('GPT-Image-2.6-Flare', 'gpt-image-2.6-flare', $SUPPLIER_ID, 'image', 0,
+    JSON_OBJECT(
+      'inputPrice', 28.8, 'outputPrice', 172.8, 'imageInputPrice', 46.08,
+      'preDeductByResolution', JSON_OBJECT('1k', 0.30, '2k', 0.65, '4k', 0.90),
+      'preDeductDefault', 0.35),
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ GPT-Image-2.6-Flare (按量token)"
+
+# GPT-Image-2.6-Sunburst（与 Flare 单价一致，细节与编辑一致性更好）
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('GPT-Image-2.6-Sunburst', 'gpt-image-2.6-sunburst', $SUPPLIER_ID, 'image', 0,
+    JSON_OBJECT(
+      'inputPrice', 28.8, 'outputPrice', 172.8, 'imageInputPrice', 46.08,
+      'preDeductByResolution', JSON_OBJECT('1k', 0.30, '2k', 0.65, '4k', 0.90),
+      'preDeductDefault', 0.35),
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ GPT-Image-2.6-Sunburst (按量token)"
+
 # GPT-4o-Image
 $MYSQL -e "INSERT INTO t_model
   (name, codeName, supplierId, type, billingType, billingData, fuse, state, visible, disconnectStrategy, incrRate)
@@ -262,6 +290,33 @@ $MYSQL -e "INSERT INTO t_model
     1, 1, 1, 'deductSent', 1);"
 echo "  ✓ DeepSeek-R1 (¥0.10/千输入 + ¥1.00/千输出)"
 
+# GPT-6.1-Sol（上游折后价×7.2：输入 11.52 / 输出 57.6 元每百万 token）
+# 上游对总输入 >272000 的请求单价翻倍，故用 tiers 表达阶梯
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('GPT-6.1-Sol', 'gpt-6.1-sol', $SUPPLIER_ID, 'text', 0,
+    JSON_OBJECT(
+      'inputPrice', 11.52, 'outputPrice', 57.6,
+      'tiers', JSON_ARRAY(
+        JSON_OBJECT('upToInputTokens', 272000, 'inputPrice', 11.52, 'outputPrice', 57.6),
+        JSON_OBJECT('upToInputTokens', 922000, 'inputPrice', 23.04, 'outputPrice', 86.4))),
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ GPT-6.1-Sol (¥11.52/百万输入 + ¥57.60/百万输出)"
+
+# GPT-6.1-Terra（上游折后价×7.2：输入 5.76 / 输出 28.8 元每百万 token）
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('GPT-6.1-Terra', 'gpt-6.1-terra', $SUPPLIER_ID, 'text', 0,
+    JSON_OBJECT(
+      'inputPrice', 5.76, 'outputPrice', 28.8,
+      'tiers', JSON_ARRAY(
+        JSON_OBJECT('upToInputTokens', 272000, 'inputPrice', 5.76, 'outputPrice', 28.8),
+        JSON_OBJECT('upToInputTokens', 922000, 'inputPrice', 11.52, 'outputPrice', 43.2))),
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ GPT-6.1-Terra (¥5.76/百万输入 + ¥28.80/百万输出)"
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 验证结果
 # ═══════════════════════════════════════════════════════════════════════════
@@ -273,10 +328,10 @@ echo ""
 echo "视频模型 (9个):"
 $MYSQL -e "SELECT id, codeName, name, billingType, billingData FROM t_model WHERE supplierId=$SUPPLIER_ID AND type='video';" 2>/dev/null | grep -v "Warning"
 echo ""
-echo "图片模型 (6个):"
+echo "图片模型 (8个):"
 $MYSQL -e "SELECT id, codeName, name, billingType, billingData FROM t_model WHERE supplierId=$SUPPLIER_ID AND type='image';" 2>/dev/null | grep -v "Warning"
 echo ""
-echo "文本模型 (4个):"
+echo "文本模型 (6个):"
 $MYSQL -e "SELECT id, codeName, name, billingType, billingData FROM t_model WHERE supplierId=$SUPPLIER_ID AND type='text';" 2>/dev/null | grep -v "Warning"
 echo ""
 echo "✅ 全部完成"

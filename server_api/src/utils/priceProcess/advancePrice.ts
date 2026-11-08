@@ -6,7 +6,7 @@ import { preDeduction, actualPrice as actualDeduction, refundPreDeduction } from
 import { ChatMessage, CreateChatCompletionRequest } from "types/chat";
 import { logger } from "@/core/logger";
 import redis from "@/utils/redis";
-import { getModelBilling, calcBilling2, buildRecordObj, bnCeil, getUserModelDiscount, deepGet } from "./config";
+import { getModelBilling, calcBilling2, buildRecordObj, bnCeil, getUserModelDiscount, deepGet, pickTokenTier } from "./config";
 import type { TokenType, BillintType, FixedType, DurationType, RuleType, ModelData, StaircaseType } from "./config";
 import { resolveRequestedImageCount } from "./imageCount";
 
@@ -89,7 +89,12 @@ function calcTextPrice(billing: BillintType, reqParams: CreateChatCompletionRequ
       //暂定 输出Token为 输入的1.5 倍
       const outputTokens = Math.ceil(inputTokens * 0.3);
 
-      const priceInYuan = bignumber(inputTokens).times(data.inputPrice).plus(bignumber(outputTokens).times(data.outputPrice)).dividedBy(1000000);
+      // ACT: 与结算阶段保持同一套阶梯规则（上游按总输入 token 分档时单价不同）
+      const tier = pickTokenTier(data.tiers, inputTokens);
+      const inputPrice = tier?.inputPrice ?? data.inputPrice;
+      const outputPrice = tier?.outputPrice ?? data.outputPrice;
+
+      const priceInYuan = bignumber(inputTokens).times(inputPrice).plus(bignumber(outputTokens).times(outputPrice)).dividedBy(1000000);
 
       logger.http.info(["预扣费", "文本", "token计费"], `输入Token:${inputTokens}，输出Token：${outputTokens}；价格：${priceInYuan}`);
       return priceInYuan.toNumber();
@@ -138,6 +143,23 @@ function calcImagePrice(billing: BillintType, reqParams: ImageRequest): number {
   const { type, billingData } = billing;
   if (!billingData) throw new Error("模型价格未设置");
   switch (type) {
+    case 0: {
+      // ACT: 图片模型按量计费：预扣发生在拿到上游真实 token 之前，只能按分辨率估算单价占位，
+      // 结算时按真实 token 多退少补。估算表由模型配置 preDeductByResolution 提供。
+      const data = billingData as TokenType["billingData"];
+      const count = resolveRequestedImageCount(reqParams) || 1;
+      const meta = (reqParams?.metadata ?? {}) as Record<string, any>;
+      const rawSize = String(meta.resolution ?? (typeof reqParams?.size === "string" ? reqParams.size : "") ?? "").toLowerCase();
+      const resolution = /^\d+(\.\d+)?k$/.test(rawSize) ? rawSize : "";
+      const table = data.preDeductByResolution ?? {};
+      const perImage = table[resolution] ?? data.preDeductDefault ?? 0.3;
+      const priceInYuan = bignumber(perImage).times(count).toNumber();
+      logger.http.info(
+        ["预扣费", "图片", "按量计费"],
+        `图片数量：${count}；分辨率：${resolution || "默认"}；单张预扣：${perImage}元；预扣价格(元)：${priceInYuan}`,
+      );
+      return priceInYuan;
+    }
     case 1: {
       // 按次计费：fixedPrice 是「每张图」的价格，张数与结算阶段保持同一口径
       const data = billingData as FixedType["billingData"];

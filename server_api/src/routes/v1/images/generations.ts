@@ -17,6 +17,27 @@ const sizeMap: Record<string, string> = {
   "4096x4096": "4K",
 };
 
+// 常见宽高比：OpenAI 像素尺寸需要换算成比例时，取最接近的一档
+const COMMON_RATIOS: [number, number][] = [
+  [1, 1], [16, 9], [9, 16], [4, 3], [3, 4], [3, 2], [2, 3],
+  [5, 4], [4, 5], [2, 1], [1, 2], [21, 9], [9, 21], [3, 1], [1, 3],
+];
+
+function nearestRatio(width: number, height: number): string {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return "1:1";
+  const target = width / height;
+  let best = COMMON_RATIOS[0];
+  let bestDiff = Infinity;
+  for (const ratio of COMMON_RATIOS) {
+    const diff = Math.abs(ratio[0] / ratio[1] - target);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = ratio;
+    }
+  }
+  return `${best[0]}:${best[1]}`;
+}
+
 const POLL_INTERVAL_MS = 2_000;
 // nginx `location ^~ /v1/` 的 proxy_read_timeout 是 300s，后端留 60s 余量，
 // 让「图片生成超时」由本服务返回明确错误，而不是 nginx 先 504 掉。
@@ -38,13 +59,24 @@ export default router.post(
   }),
   async (req: any, res: any) => {
     const { metadata, model, prompt, size, image = [], ...reset } = req.body;
+    // ACT: 调用方传入的 metadata 必须原样保留 —— 供应商脚本靠它拿比例、分辨率、
+    // 参考图等参数；此前这里把 metadata 解构出来后直接丢弃，等于抹掉了这些信息。
+    const callerMeta = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {};
+    // OpenAI 的像素尺寸换算成「比例 + 分辨率」，供供应商脚本拼上游参数
+    const pixel = typeof size === "string" ? size.trim().match(/^(\d+)x(\d+)$/i) : null;
+    const mappedResolution = size && sizeMap[size];
+    const derivedMeta: Record<string, any> = {};
+    if (pixel && !callerMeta.aspectRatio) derivedMeta.aspectRatio = nearestRatio(Number(pixel[1]), Number(pixel[2]));
+    if (mappedResolution && !callerMeta.resolution) derivedMeta.resolution = mappedResolution.toLowerCase();
     req.body = {
       model,
       prompt,
       size: (size && sizeMap[size]) || size,
       images: image,
       metadata: {
+        ...callerMeta,
         ...reset,
+        ...derivedMeta,
       },
     };
 
