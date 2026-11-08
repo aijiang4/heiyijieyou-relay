@@ -4,7 +4,7 @@ import u from "@/utils";
 
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
 const router = express.Router();
 const sizeMap: Record<string, string> = {
@@ -116,11 +116,11 @@ export default router.post(
     try {
       await createGenerateImageHandler(u)(req, fakeRes);
     } catch (err: any) {
-      return res.status(400).send(error(err?.message ?? "任务提交失败"));
+      return res.status(400).send(openAIError(err?.message ?? "任务提交失败", 400));
     }
 
-    if (submitError) return res.status(400).send(error(submitError));
-    if (!taskICode) return res.status(400).send(error("任务提交失败"));
+    if (submitError) return res.status(400).send(openAIError(submitError, 400));
+    if (!taskICode) return res.status(400).send(openAIError("任务提交失败", 400));
 
     // 轮询等待完成
     const apiKeyData = req.userKey;
@@ -131,7 +131,7 @@ export default router.post(
 
       // 先查 Redis（回调 worker 写终态）
       const cached = await u.redis.get<{ state: number; errorReason?: string }>(`toonflowApi:image:${apiKeyData?.userId}:task:${taskICode}`);
-      if (cached?.state === -1) return res.status(400).send(error(cached.errorReason ?? "图片生成失败"));
+      if (cached?.state === -1) return res.status(400).send(openAIError(cached.errorReason ?? "图片生成失败", 400));
 
       // 回落 DB 查询
       const task = await u.knex("t_task").where({ taskICode, userId: apiKeyData?.userId }).select("state", "extractUrl", "errorReason").first();
@@ -146,10 +146,10 @@ export default router.post(
       }
 
       if (task.state === -1) {
-        return res.status(400).send(error(task.errorReason ?? "图片生成失败"));
+        return res.status(400).send(openAIError(task.errorReason ?? "图片生成失败", 400));
       }
     }
 
-    return res.status(400).send(error("图片生成超时"));
+    return res.status(400).send(openAIError("图片生成超时", 400));
   },
 );

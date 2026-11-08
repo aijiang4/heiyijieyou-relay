@@ -6,6 +6,7 @@ import httpLogger from "@/middleware/httpLogger";
 import checkApiMaxReqPerMin from "@/middleware/maxReqPerMin/api";
 import checkWebMaxReqPerMin from "@/middleware/maxReqPerMin/web";
 import { tokenError, accountBanned, error, rateLimitError } from "@/core/resFnList";
+import { openAIError } from "@/lib/responseFormat";
 //加载前中间件
 export function beforeLoader(app: Express) {
   //日志记录
@@ -21,10 +22,11 @@ export function beforeLoader(app: Express) {
     if (req.path.includes("/v1/")) {
       return checkApiKey(req, res, async () => {
         const userId = req.userKey?.userId;
-        if (!userId) return res.status(401).send(tokenError());
+        // ACT: /v1 的错误体统一用 OpenAI 形状（客户端 SDK 会把不像 OpenAI 的 4xx 当成上下文溢出）
+        if (!userId) return res.status(401).send(openAIError("用户信息错误", 401));
 
         const allowed = await checkApiMaxReqPerMin(userId);
-        if (!allowed) return res.status(429).send(rateLimitError());
+        if (!allowed) return res.status(429).send(openAIError("频繁请求", 429));
 
         return next();
       });

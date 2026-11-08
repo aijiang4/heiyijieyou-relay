@@ -2,7 +2,7 @@ import express from "express";
 import u from "@/utils";
 import { z } from "zod";
 import { v4 as uuidv4 } from "uuid";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
 const router = express.Router();
 
@@ -33,7 +33,7 @@ export default router.post(
       .first();
 
     if (!data) {
-      return res.status(400).send(error("任务不存在"));
+      return res.status(400).send(openAIError("任务不存在", 400));
     }
     if (data.state === 1) {
       return res.status(200).send(success({ status: "running", id: taskICode }));

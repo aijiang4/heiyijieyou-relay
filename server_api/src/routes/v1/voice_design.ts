@@ -1,4 +1,4 @@
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { z } from "zod";
 import { validateFields } from "@/middleware/middleware";
 import express from "express";
@@ -52,7 +52,7 @@ export default router.post(
           failReason = u.deepGet(jsonErr, "base_resp.status_msg") || failReason;
         } catch { /* use rawText */ }
         u.logger.app.error(["voice_design", "upstream"], failReason);
-        return res.status(400).send(error(failReason));
+        return res.status(400).send(openAIError(failReason, 400));
       }
 
       const respData = await fetchResp.json();
@@ -61,7 +61,7 @@ export default router.post(
       return res.status(200).send(success(respData));
     } catch (err: any) {
       u.logger.app.error(["voice_design", "error"], err?.message ?? String(err));
-      return res.status(500).send(error(err?.message ?? "音色设计失败"));
+      return res.status(500).send(openAIError(err?.message ?? "音色设计失败", 500));
     }
   },
 );

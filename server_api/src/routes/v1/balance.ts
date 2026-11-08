@@ -1,6 +1,6 @@
 import express from "express";
 import u from "@/utils";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 
 // ACT: 兼容官方中转站的 /v1/balance：返回余额、累计消费与累计充值，单位为元。
 const router = express.Router();
@@ -17,7 +17,7 @@ export default router.get("/", async (req, res) => {
       .where("id", req.userKey?.userId)
       .select("totalPoints", "totalConsumption")
       .first();
-    if (!user) return res.status(400).send(error("用户不存在"));
+    if (!user) return res.status(400).send(openAIError("用户不存在", 400));
     const balance = amount(user.totalPoints);
     const consumption = amount(user.totalConsumption);
     // ACT: 平台不单独记录充值总额，用「余额 + 累计消费」还原历史充值。
@@ -35,6 +35,6 @@ export default router.get("/", async (req, res) => {
     );
   } catch (e) {
     u.logger.app.error(["balance", "query"], `余额查询失败 ${u.error(e).message}`);
-    res.status(500).send(error("余额查询失败"));
+    res.status(500).send(openAIError("余额查询失败", 500));
   }
 });

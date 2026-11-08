@@ -1,6 +1,6 @@
 import express from "express";
 import u from "@/utils";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { calcBilling2 } from "@/utils/priceProcess/config";
 import { z } from "zod";
 import { validateFields } from "@/middleware/middleware";
@@ -88,7 +88,7 @@ export default router.post(
       res.status(200).send(success({ price: priceText, tips }));
     } catch (e) {
       u.logger.app.error(["price", "query"], `价格查询失败 ${u.error(e).message}`);
-      res.status(500).send(error("价格查询失败"));
+      res.status(500).send(openAIError("价格查询失败", 500));
     }
   },
 );

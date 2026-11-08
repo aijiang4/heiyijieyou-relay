@@ -6,7 +6,7 @@ import u from "@/utils";
 
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
 const router = express.Router();
 
@@ -25,7 +25,7 @@ export default router.post(
     try {
       req.body = transformVideoCompatBody(req.body);
     } catch (e) {
-      return res.status(400).send(error(u.error(e)?.message ?? "参数错误"));
+      return res.status(400).send(openAIError(u.error(e)?.message ?? "参数错误", 400));
     }
 
     let taskICode: string | null = null;
@@ -62,11 +62,11 @@ export default router.post(
     try {
       await createGenerateVideoHandler(u)(req, fakeRes);
     } catch (err: any) {
-      return res.status(400).send(error(err?.message ?? "任务提交失败"));
+      return res.status(400).send(openAIError(err?.message ?? "任务提交失败", 400));
     }
 
-    if (submitError) return res.status(400).send(error(submitError));
-    if (!taskICode) return res.status(400).send(error("任务提交失败"));
+    if (submitError) return res.status(400).send(openAIError(submitError, 400));
+    if (!taskICode) return res.status(400).send(openAIError("任务提交失败", 400));
 
     // adapter 读 data.id 拿 taskId
     return res.json({ id: taskICode });

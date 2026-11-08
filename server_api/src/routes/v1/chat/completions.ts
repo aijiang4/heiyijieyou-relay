@@ -14,7 +14,7 @@ import {
 import express from "express";
 import u from "@/utils";
 import { z } from "zod";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
 import { withVideoFallback } from "@/utils/chatVideoFallback";
 const router = express.Router();
@@ -263,7 +263,7 @@ export default router.post(
             safeWrite(res, "data: [DONE]\n\n");
             safeEnd(res);
           } else {
-            res.status(400).send(error(taskRes.errorMsg));
+            res.status(400).send(openAIError(taskRes.errorMsg, 400));
           }
           return;
         }

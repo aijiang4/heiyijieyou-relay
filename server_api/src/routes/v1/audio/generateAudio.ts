@@ -1,6 +1,6 @@
 import { transform } from "sucrase";
 import { t_supplier } from "types/database";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { z } from "zod";
 import { validateFields } from "@/middleware/middleware";
 import express from "express";
@@ -63,7 +63,7 @@ export const createGenerateAudioHandler = (u: U) => async (req: any, res: any) =
       );
 
       if (!taskRes.success) {
-        return res.status(400).send(error(taskRes.errorMsg));
+        return res.status(400).send(openAIError(taskRes.errorMsg, 400));
       }
       u.logger.app.info(["generateAudio", "createTask"], `任务创建成功 taskICode=${taskICode}`);
 
@@ -174,7 +174,7 @@ export const createGenerateAudioHandler = (u: U) => async (req: any, res: any) =
       return res.status(200).send(success(taskICode));
     },
   });
-  if (!result.ok) return res.status(400).send(error(result.error ?? "请求失败"));
+  if (!result.ok) return res.status(400).send(openAIError(result.error ?? "请求失败", 400));
 };
 
 export default router.post(

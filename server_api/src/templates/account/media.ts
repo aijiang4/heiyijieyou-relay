@@ -163,6 +163,22 @@ export default {
       imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
     },
     {
+      id: "gpt-image-2.6-flare",
+      label: "GPT-Image 2.6 Flare",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K", "4K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "2:1", "1:2", "21:9", "9:21", "3:1", "1:3"],
+    },
+    {
+      id: "gpt-image-2.6-sunburst",
+      label: "GPT-Image 2.6 Sunburst",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K", "4K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "2:1", "1:2", "21:9", "9:21", "3:1", "1:3"],
+    },
+    {
       id: "metaso-MiniMax-H3-768P",
       label: "MiniMax-H3 768P",
       type: "video",

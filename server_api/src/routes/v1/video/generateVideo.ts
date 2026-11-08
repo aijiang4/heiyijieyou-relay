@@ -75,7 +75,7 @@ export const createGenerateVideoHandler = (u: U) => async (req: any, res: any) =
       );
 
       if (!taskRes.success) {
-        return res.status(400).send(error(taskRes.errorMsg));
+        return res.status(400).send(openAIError(taskRes.errorMsg, 400));
       }
       u.logger.app.info(["generateVideo", "createTask"], `任务创建成功 taskICode=${taskICode}`);
 
@@ -168,14 +168,14 @@ export const createGenerateVideoHandler = (u: U) => async (req: any, res: any) =
       return res.status(200).send(success(taskICode));
     },
   });
-  if (!result.ok) return res.status(400).send(error(result.error ?? "请求失败"));
+  if (!result.ok) return res.status(400).send(openAIError(result.error ?? "请求失败", 400));
 };
 import express from "express";
 import u from "@/utils";
 
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
 const router = express.Router();
 

@@ -1,7 +1,7 @@
 import express from "express";
 import u from "@/utils";
 import { z } from "zod";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
 
 // ACT: 兼容官方中转站的 /v1/tts/getAudioStatus：官方协议要求返回可直接使用的音频地址，
@@ -56,7 +56,7 @@ export default router.post(
       .where("userId", apiKeyData?.userId)
       .select("state", "extractUrl", "errorReason")
       .first();
-    if (!data) return res.status(400).send(error("任务不存在"));
+    if (!data) return res.status(400).send(openAIError("任务不存在", 400));
     if (data.state === 1) return res.status(200).send(success({ status: "running", id: taskICode }));
     if (data.state === -1) return res.status(200).send(success({ status: "failed", failReason: data.errorReason, id: taskICode }));
     if (data.state === 2) return res.status(200).send(success({ status: "success", id: taskICode, data: data.extractUrl ?? null }));

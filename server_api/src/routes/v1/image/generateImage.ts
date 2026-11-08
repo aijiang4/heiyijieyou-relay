@@ -52,7 +52,7 @@ export const createGenerateImageHandler = (u: U) => async (req: any, res: any) =
         modelData,
         modelBillingType?.billingType == 4 ? { reqBody: req.body, submitBody: submitReq.body } : req.body,
       );
-      if (!taskRes.success) return res.status(400).send(error(taskRes.errorMsg));
+      if (!taskRes.success) return res.status(400).send(openAIError(taskRes.errorMsg, 400));
       u.logger.app.info(["generateImage", "createTask"], `任务创建成功 taskICode=${taskICode}`);
       const { resultPath = null, errorResult = {} } = submitReq?.config ?? {};
 
@@ -161,7 +161,7 @@ export const createGenerateImageHandler = (u: U) => async (req: any, res: any) =
       return res.status(200).send(success(taskICode));
     },
   });
-  if (!fuseRes.ok) return res.status(400).send(error(fuseRes.error ?? "提交上游失败"));
+  if (!fuseRes.ok) return res.status(400).send(openAIError(fuseRes.error ?? "提交上游失败", 400));
 };
 
 import express from "express";
@@ -169,7 +169,7 @@ import u from "@/utils";
 
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import { success, error } from "@/lib/responseFormat";
+import { success, error, openAIError } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
 const router = express.Router();
 

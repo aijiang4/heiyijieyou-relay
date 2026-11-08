@@ -1,6 +1,6 @@
 import { Router } from "express";
 import u from "@/utils";
-import { error, success } from "@/lib/responseFormat";
+import { error, success, openAIError } from "@/lib/responseFormat";
 import { uploadFileToOss } from "@/utils/vm";
 
 /**
@@ -15,13 +15,13 @@ router.post("/", async (req, res) => {
   try {
     const { base64, dir } = (req.body ?? {}) as { base64?: string; dir?: string };
     if (typeof base64 !== "string" || !base64.trim()) {
-      return res.status(400).send(error("参数错误：base64 必填", 400));
+      return res.status(400).send(openAIError("参数错误：base64 必填", 400));
     }
     const url = await uploadFileToOss(base64, dir || "uploads");
     return res.send(success({ url }));
   } catch (e: any) {
     u.logger.app.info(["v1FileUpload", "error"], e?.message ?? String(e));
-    return res.send(error(e?.message ?? "上传失败"));
+    return res.send(openAIError(e?.message ?? "上传失败", 400));
   }
 });
 

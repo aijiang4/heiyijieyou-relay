@@ -8,6 +8,7 @@ import utils from "@/utils";
 import { Youch } from "youch";
 import PrettyError from "pretty-error";
 import { tokenError, accountBanned, error, pathError, serverError } from "@/core/resFnList";
+import { openAIError } from "@/lib/responseFormat";
 
 export default async (app: ReturnType<typeof express>) => {
   app.set("catch async errors", true);
@@ -45,7 +46,12 @@ export default async (app: ReturnType<typeof express>) => {
     // 始终以 JSON 形式返回(避免 Youch HTML 在浏览器直接访问时被看到)
     utils.logger.http.error(err.message || "错误", err);
     if (isNotFound) {
-      res.status(404).send(pathError());
+      // ACT: /v1 的 404 同样用 OpenAI 形状，客户端 SDK 才不会误判成上下文溢出
+      if (req.path.includes("/v1/")) {
+        res.status(404).send(openAIError(`接口不存在:${req.path}`, 404));
+      } else {
+        res.status(404).send(pathError());
+      }
     } else {
       if (isDev) {
         const youch = new Youch();
