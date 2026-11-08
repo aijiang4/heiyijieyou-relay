@@ -144,19 +144,20 @@ function calcImagePrice(billing: BillintType, reqParams: ImageRequest): number {
   if (!billingData) throw new Error("模型价格未设置");
   switch (type) {
     case 0: {
-      // ACT: 图片模型按量计费：预扣发生在拿到上游真实 token 之前，只能按分辨率估算单价占位，
-      // 结算时按真实 token 多退少补。估算表由模型配置 preDeductByResolution 提供。
+      // ACT: 图片模型按量计费：预扣发生在拿到上游真实 token 之前，只能按「比例 + 分辨率 + 质量」估算，
+      // 结算时按真实 token 多退少补。估价表由模型配置 preDeductTable 提供（基准是上游自己的预扣价）。
       const data = billingData as TokenType["billingData"];
       const count = resolveRequestedImageCount(reqParams) || 1;
       const meta = (reqParams?.metadata ?? {}) as Record<string, any>;
       const rawSize = String(meta.resolution ?? (typeof reqParams?.size === "string" ? reqParams.size : "") ?? "").toLowerCase();
       const resolution = /^\d+(\.\d+)?k$/.test(rawSize) ? rawSize : "";
-      const table = data.preDeductByResolution ?? {};
-      const perImage = table[resolution] ?? data.preDeductDefault ?? 0.3;
+      const ratio = String(meta.aspectRatio ?? "").trim();
+      const quality = String(meta.quality ?? "auto").trim().toLowerCase();
+      const perImage = resolveImagePreDeduct(data, ratio, resolution, quality);
       const priceInYuan = bignumber(perImage).times(count).toNumber();
       logger.http.info(
         ["预扣费", "图片", "按量计费"],
-        `图片数量：${count}；分辨率：${resolution || "默认"}；单张预扣：${perImage}元；预扣价格(元)：${priceInYuan}`,
+        `图片数量：${count}；比例：${ratio || "默认"}；分辨率：${resolution || "默认"}；质量：${quality}；单张预扣：${perImage}元；预扣价格(元)：${priceInYuan}`,
       );
       return priceInYuan;
     }
@@ -183,6 +184,34 @@ function calcImagePrice(billing: BillintType, reqParams: ImageRequest): number {
       return 0.5;
   }
 }
+/**
+ * 解析图片按量计费的单张预扣价（元/张）。
+ * 优先按「比例 + 分辨率 + 质量」查精确价表；比例查不到时回退到该分辨率的最贵比例，
+ * 再回退到按分辨率分档的旧表与默认值。
+ */
+function resolveImagePreDeduct(
+  data: TokenType["billingData"],
+  ratio: string,
+  resolution: string,
+  quality: string,
+): number {
+  const table = data.preDeductTable;
+  if (table?.items && ratio) {
+    const byQuality = table.items[ratio]?.[resolution];
+    if (byQuality) {
+      const v = byQuality[quality] ?? byQuality.auto ?? byQuality.max;
+      if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
+    }
+  }
+  if (table?.fallback) {
+    const v = resolution ? table.fallback[resolution] : table.fallback["1k"];
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
+  }
+  const byResolution = data.preDeductByResolution ?? {};
+  const fallback = byResolution[resolution] ?? data.preDeductDefault ?? 0.3;
+  return Number(fallback);
+}
+
 //根据预扣费类型计算价格
 function calcVideoPrice(billing: BillintType, reqParams: VideoRequest): number {
   const { type, billingData } = billing;

@@ -30,6 +30,18 @@ export type TokenType = {
     /** 图片按量计费的默认预扣单价（元/张），缺省 0.3 */
     preDeductDefault?: number;
     /**
+     * 图片按量计费的**精确预扣价表**（元/张），按「比例 → 分辨率 → 质量」三级索引。
+     * 计价基准是上游自己的预扣价（×汇率），这样无论调用方要哪个质量档，
+     * 预扣都能覆盖真实成本，结算时不会把用户余额扣成负数。
+     * 结构：{ fallback: { "1k": 1.52, ... }, items: { "1:1": { "1k": { "auto": 1.52, "low": 0.18, ... } } } }
+     */
+    preDeductTable?: {
+      /** 各分辨率的最贵比例预扣价，作为比例查不到时的兜底 */
+      fallback?: Record<string, number>;
+      /** 比例 → 分辨率 → 质量档 → 预扣单价（元/张） */
+      items?: Record<string, Record<string, Record<string, number>>>;
+    };
+    /**
      * 阶梯单价（可选）：上游按「请求总输入 token」分档定价时使用。
      * 例如 gpt-6.1 系列 input_tokens ≤ 272000 为一档，超过则为另一档（单价翻倍）。
      * 命中规则：按 upToInputTokens 升序，取第一个满足 inputTokens ≤ upToInputTokens 的档位；
