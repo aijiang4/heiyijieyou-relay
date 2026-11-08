@@ -123,8 +123,29 @@ const generateImage = (data: {
   };
 };
 
+// ── Muse Video（muse-video-ext）────────────────────────────────────────────
+// 固定约 10 秒、720p、带声音；最多 9 张参考图；结果地址是字符串数组 videos[0].url[0]。
+const MUSE_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"];
+
+// ACT: 桌面端把参考素材放在 metadata.references 里，API 直调则放在 images。
+const collectVideoImages = (data: { images?: string[] | null; metadata?: Record<string, any> }): string[] => {
+  const out: string[] = [];
+  const meta = data.metadata ?? {};
+  const refs = Array.isArray(meta.references) ? meta.references : [];
+  for (const ref of refs) {
+    const url = ref?.image_url?.url;
+    if (typeof url === "string" && url) out.push(url);
+  }
+  if (Array.isArray(data.images)) {
+    for (const url of data.images) {
+      if (typeof url === "string" && url) out.push(url);
+    }
+  }
+  return out;
+};
+
 // ── generateVideo（视频生成）───────────────────────────────────────────────
-// 支持 Grok-Imagine-1.5、MiniMax-H3/Hailuo 等
+// 支持 Grok-Imagine-1.5、MiniMax-H3/Hailuo、Muse Video 等
 // 提交：POST /v1/videos/generations → { code:200, data:[{task_id}] }
 // 轮询：GET  /v1/tasks/{task_id}   → { code:200, data:{status,result:{videos:[{url}]}} }
 const generateVideo = (data: {
@@ -142,38 +163,52 @@ const generateVideo = (data: {
     prompt: data.prompt,
   };
 
-  if (data.duration) body.duration = Math.round(data.duration);
-  if (data.resolution) body.resolution = data.resolution;
-
   const meta = data.metadata ?? {};
-  // 宽高比：优先用 aspect_ratio，备选 size
-  if (meta.aspect_ratio) body.aspect_ratio = meta.aspect_ratio;
-  else if (meta.size) body.size = meta.size;
-  else if (meta.ratio) body.aspect_ratio = meta.ratio;
+  const isMuse = String(data.model ?? "").toLowerCase().includes("muse-video");
 
-  // MiniMax 系列：first_frame_image / last_frame_image
-  if (data.images?.length === 1) {
-    body.first_frame_image = data.images[0];
-  } else if (data.images?.length === 2) {
-    body.first_frame_image = data.images[0];
-    body.last_frame_image = data.images[1];
-  } else if (data.images?.length) {
-    body.image_urls = data.images.filter(Boolean);
+  if (isMuse) {
+    // ACT: muse-video-ext 的规格是固定的，任何越界参数上游都会直接 400。
+    body.duration = 10;
+    body.resolution = "720p";
+    body.n = 1;
+    // 比例只接受上游支持的这 7 种；不合法就省略，由上游按参考图构图或默认 16:9 决定
+    const rawRatio = String(meta.aspect_ratio ?? meta.ratio ?? meta.size ?? "").trim();
+    if (MUSE_RATIOS.includes(rawRatio)) body.aspect_ratio = rawRatio;
+    const museImages = collectVideoImages(data).slice(0, 9);
+    if (museImages.length) body.image_urls = museImages;
+  } else {
+    if (data.duration) body.duration = Math.round(data.duration);
+    if (data.resolution) body.resolution = data.resolution;
+
+    // 宽高比：优先用 aspect_ratio，备选 size
+    if (meta.aspect_ratio) body.aspect_ratio = meta.aspect_ratio;
+    else if (meta.size) body.size = meta.size;
+    else if (meta.ratio) body.aspect_ratio = meta.ratio;
+
+    // MiniMax 系列：first_frame_image / last_frame_image
+    if (data.images?.length === 1) {
+      body.first_frame_image = data.images[0];
+    } else if (data.images?.length === 2) {
+      body.first_frame_image = data.images[0];
+      body.last_frame_image = data.images[1];
+    } else if (data.images?.length) {
+      body.image_urls = data.images.filter(Boolean);
+    }
+
+    // 参考视频（多模态参考）
+    if (data.videos?.length) {
+      body.video_urls = data.videos.filter(Boolean);
+    }
+
+    // 参考音频（多模态参考）
+    if (data.audios?.length) {
+      body.audio_urls = data.audios.filter(Boolean);
+    }
+
+    // 其他透传字段
+    if (meta.review) body.review = meta.review;
+    if (meta.aigc_watermark !== undefined) body.aigc_watermark = meta.aigc_watermark;
   }
-
-  // 参考视频（多模态参考）
-  if (data.videos?.length) {
-    body.video_urls = data.videos.filter(Boolean);
-  }
-
-  // 参考音频（多模态参考）
-  if (data.audios?.length) {
-    body.audio_urls = data.audios.filter(Boolean);
-  }
-
-  // 其他透传字段
-  if (meta.review) body.review = meta.review;
-  if (meta.aigc_watermark !== undefined) body.aigc_watermark = meta.aigc_watermark;
 
   return {
     method: "POST",
@@ -192,7 +227,8 @@ const generateVideo = (data: {
       url: `${baseUrl}/v1/tasks/${taskId}?language=zh`,
       header: { Authorization: `Bearer ${apiKey}` },
       config: {
-        resultPath: "data.result.videos.0.url",
+        // ACT: muse 的结果地址是字符串数组（videos[0].url[0]），Grok/MiniMax 是单个字符串
+        resultPath: isMuse ? "data.result.videos.0.url.0" : "data.result.videos.0.url",
         errorResult: { errorPath: "data.error.message" },
       },
     }),

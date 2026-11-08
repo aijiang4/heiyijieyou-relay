@@ -157,6 +157,16 @@ $MYSQL -e "INSERT INTO t_model
     1, 1, 1, 'deductSent', 1);"
 echo "  ✓ MiniMax-Hailuo-2.3 1080P (0.18元/秒)"
 
+# Muse 视频（muse-video-ext）：固定 10 秒 / 720p / 带声音，按次计费
+#   上游折后价 0.024 USD × 7.2 = 0.1728 元/次
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('Muse 视频 720P', 'muse-video-ext', $SUPPLIER_ID, 'video', 1,
+    JSON_OBJECT('fixedPrice', 0.1728),
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ Muse 视频 720P (0.1728元/次)"
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 图片模型
 # GPT-Image-2.5-flare/sunburst: 按次计费(billingType=1)

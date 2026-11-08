@@ -195,6 +195,14 @@ export default {
       durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["2K"] }],
     },
     {
+      id: "muse-video-ext",
+      label: "Muse 视频 720P",
+      type: "video",
+      mode: ["text", ["imageReference:9"]],
+      audio: "required",
+      durationResolutionMap: [{ duration: [10], resolution: ["720P"] }],
+    },
+    {
       id: "speech-2.8-turbo",
       label: "Speech 2.8 Turbo",
       type: "audio",
