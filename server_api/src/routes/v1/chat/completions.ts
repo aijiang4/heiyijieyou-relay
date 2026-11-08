@@ -224,7 +224,11 @@ export default router.post(
           : withVideoFallback(req.body);
         if (videoReplaced) u.logger.http.info(["文本模型", "视频内容降级"], String(videoReplaced));
 
-        const data = running.generateText({ ...requestBody, model: modelBillingType?.name! });
+        // ACT: OpenAI 规范里 stream 省略时默认 false，但部分上游（如 APIMart 的 gpt-6.1 系列）
+        // 省略 stream 会直接返回 SSE，非流式分支 response.json() 解析失败 → 502。
+        // 调用方没传 stream 时显式补 false，保证上游回标准 JSON；传了则原样透传。
+        const upstreamBody = requestBody.stream === undefined ? { ...requestBody, stream: false } : requestBody;
+        const data = running.generateText({ ...upstreamBody, model: modelBillingType?.name! });
 
         if (!data) throw new Error("模型渠道未配置");
 
