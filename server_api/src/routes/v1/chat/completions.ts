@@ -17,6 +17,7 @@ import { z } from "zod";
 import { success, error, openAIError } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
 import { withVideoFallback } from "@/utils/chatVideoFallback";
+import { withDeveloperRoleFallback } from "@/utils/chatRoleFallback";
 const router = express.Router();
 function buildOpenAIChatError(model: string, message: string) {
   return {
@@ -224,10 +225,15 @@ export default router.post(
           : withVideoFallback(req.body);
         if (videoReplaced) u.logger.http.info(["文本模型", "视频内容降级"], String(videoReplaced));
 
+        // ACT: 客户端把系统提示发成 role: "developer"（OpenAI 新约定），多数上游只认 "system"，
+        // 收到 developer 会直接反序列化失败。转发前统一降级成 system，老客户端不用升级也能对话。
+        const { body: roleBody, replaced: roleReplaced } = withDeveloperRoleFallback(requestBody);
+        if (roleReplaced) u.logger.http.info(["文本模型", "开发者角色降级"], String(roleReplaced));
+
         // ACT: OpenAI 规范里 stream 省略时默认 false，但部分上游（如 APIMart 的 gpt-6.1 系列）
         // 省略 stream 会直接返回 SSE，非流式分支 response.json() 解析失败 → 502。
         // 调用方没传 stream 时显式补 false，保证上游回标准 JSON；传了则原样透传。
-        const upstreamBody = requestBody.stream === undefined ? { ...requestBody, stream: false } : requestBody;
+        const upstreamBody = roleBody.stream === undefined ? { ...roleBody, stream: false } : roleBody;
         const data = running.generateText({ ...upstreamBody, model: modelBillingType?.name! });
 
         if (!data) throw new Error("模型渠道未配置");
