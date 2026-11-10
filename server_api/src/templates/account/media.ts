@@ -56,6 +56,34 @@ function mediaAsset(value: unknown, mediaType: MediaAsset["mediaType"], mimeType
   return [{ mediaType, type: "base64", mimeType: data[1], data: data[2] }];
 }
 
+// ACT: 图片节点表单里的高级参数按白名单透传给上游；非 GIF 请求不带帧参数，避免上游直接 400。
+const imageOptionKeys = [
+  "output_format",
+  "quality",
+  "complexity",
+  "output_compression",
+  "background",
+  "moderation",
+  "safety_identifier",
+  "frame_count",
+  "frame_duration_ms",
+];
+
+function imageOptions(other: Record<string, unknown> | undefined) {
+  const result: Record<string, unknown> = {};
+  if (!other || typeof other !== "object") return result;
+  for (const key of imageOptionKeys) {
+    const value = other[key];
+    if (value === undefined || value === null || value === "") continue;
+    result[key] = value;
+  }
+  if (result.output_format !== "gif") {
+    delete result.frame_count;
+    delete result.frame_duration_ms;
+  }
+  return result;
+}
+
 function wait(signal: AbortSignal) {
   signal.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
@@ -169,6 +197,59 @@ export default {
       mode: ["text", "singleImage", "multiReference"],
       imageSizes: ["1K", "2K", "4K"],
       imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "2:1", "1:2", "21:9", "9:21", "3:1", "1:3"],
+      rules: [
+        {
+          type: "select",
+          field: "output_format",
+          title: "输出格式",
+          value: "png",
+          options: [
+            { label: "PNG 静态图", value: "png" },
+            { label: "JPEG 静态图", value: "jpeg" },
+            { label: "WEBP 静态图", value: "webp" },
+            { label: "GIF 动图", value: "gif" },
+          ],
+        },
+        {
+          type: "inputNumber",
+          field: "frame_count",
+          title: "GIF 帧数（仅 GIF 生效）",
+          value: 9,
+          props: { min: 2, max: 16, step: 1 },
+        },
+        {
+          type: "inputNumber",
+          field: "frame_duration_ms",
+          title: "GIF 单帧时长（毫秒，仅 GIF 生效）",
+          value: 200,
+          props: { min: 20, max: 2000, step: 10 },
+        },
+        {
+          type: "select",
+          field: "quality",
+          title: "画质",
+          value: "medium",
+          options: [
+            { label: "低 low", value: "low" },
+            { label: "中 medium", value: "medium" },
+            { label: "高 high", value: "high" },
+            { label: "超高 xhigh", value: "xhigh" },
+            { label: "最高 max", value: "max" },
+            { label: "自动 auto（按 high 计费）", value: "auto" },
+          ],
+        },
+        {
+          type: "select",
+          field: "complexity",
+          title: "复杂度",
+          value: "medium",
+          options: [
+            { label: "低 low", value: "low" },
+            { label: "中 medium", value: "medium" },
+            { label: "高 high", value: "high" },
+          ],
+        },
+      ],
     },
     {
       id: "gpt-image-2.6-sunburst",
@@ -177,6 +258,59 @@ export default {
       mode: ["text", "singleImage", "multiReference"],
       imageSizes: ["1K", "2K", "4K"],
       imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "2:1", "1:2", "21:9", "9:21", "3:1", "1:3"],
+      rules: [
+        {
+          type: "select",
+          field: "output_format",
+          title: "输出格式",
+          value: "png",
+          options: [
+            { label: "PNG 静态图", value: "png" },
+            { label: "JPEG 静态图", value: "jpeg" },
+            { label: "WEBP 静态图", value: "webp" },
+            { label: "GIF 动图", value: "gif" },
+          ],
+        },
+        {
+          type: "inputNumber",
+          field: "frame_count",
+          title: "GIF 帧数（仅 GIF 生效）",
+          value: 9,
+          props: { min: 2, max: 16, step: 1 },
+        },
+        {
+          type: "inputNumber",
+          field: "frame_duration_ms",
+          title: "GIF 单帧时长（毫秒，仅 GIF 生效）",
+          value: 200,
+          props: { min: 20, max: 2000, step: 10 },
+        },
+        {
+          type: "select",
+          field: "quality",
+          title: "画质",
+          value: "medium",
+          options: [
+            { label: "低 low", value: "low" },
+            { label: "中 medium", value: "medium" },
+            { label: "高 high", value: "high" },
+            { label: "超高 xhigh", value: "xhigh" },
+            { label: "最高 max", value: "max" },
+            { label: "自动 auto（按 high 计费）", value: "auto" },
+          ],
+        },
+        {
+          type: "select",
+          field: "complexity",
+          title: "复杂度",
+          value: "medium",
+          options: [
+            { label: "低 low", value: "low" },
+            { label: "中 medium", value: "medium" },
+            { label: "高 high", value: "high" },
+          ],
+        },
+      ],
     },
     {
       id: "metaso-MiniMax-H3-768P",
@@ -334,7 +468,8 @@ export default {
       metadata = { response_format: "url", aspectRatio: ratio, sequential_image_generation: "disabled", stream: false, watermark: false };
     } else if (model.includes("gpt") || model.includes("全能图片")) {
       resolvedSize = size.toLowerCase();
-      metadata = { aspectRatio: ratio };
+      // ACT: 表单里的输出格式 / 帧数 / 画质等参数并入 metadata，上游供应商脚本直接读取同名键。
+      metadata = { aspectRatio: ratio, ...imageOptions(request.other) };
     } else {
       resolvedSize = size.toLowerCase();
       metadata = { aspectRatio: ratio };

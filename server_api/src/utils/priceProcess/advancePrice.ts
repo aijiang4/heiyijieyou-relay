@@ -154,10 +154,16 @@ function calcImagePrice(billing: BillintType, reqParams: ImageRequest): number {
       const ratio = String(meta.aspectRatio ?? "").trim();
       const quality = String(meta.quality ?? "auto").trim().toLowerCase();
       const perImage = resolveImagePreDeduct(data, ratio, resolution, quality);
-      const priceInYuan = bignumber(perImage).times(count).toNumber();
+      // ACT: 动图按帧数放大预扣：上游动图按输出 token 计费，帧数越多真实成本越高，
+      // 只按单张预扣会让结算补扣时把用户余额扣成负数；
+      // 动图整片像素约为同档静态图的四分之一，故按帧数的四分之一估算。
+      const frames = meta.output_format === "gif"
+        ? Math.max(1, Math.round(Number(meta.frame_count) / 4) || 1)
+        : 1;
+      const priceInYuan = bignumber(perImage).times(count).times(frames).toNumber();
       logger.http.info(
         ["预扣费", "图片", "按量计费"],
-        `图片数量：${count}；比例：${ratio || "默认"}；分辨率：${resolution || "默认"}；质量：${quality}；单张预扣：${perImage}元；预扣价格(元)：${priceInYuan}`,
+        `图片数量：${count}；帧数：${frames}；比例：${ratio || "默认"}；分辨率：${resolution || "默认"}；质量：${quality}；单张预扣：${perImage}元；预扣价格(元)：${priceInYuan}`,
       );
       return priceInYuan;
     }

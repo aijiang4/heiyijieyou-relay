@@ -61,6 +61,43 @@ const generateResponses = (openaiOptions: any): ReturnAllBody | null => {
   };
 };
 
+// ── GIF 动图帧尺寸换算 ────────────────────────────────────────────────────
+// 上游动图不接受比例尺寸：size 必须是每帧的 WIDTHxHEIGHT（边长为 16 的倍数），
+// 所有帧拼成一张动图，整片须满足单边 ≤ 3840、像素 ≤ 8294400、比例 ≤ 3:1。
+// 拼贴布局：2-8 帧 4 行 2 列、9 帧 3x3、10-12 帧 4 行 3 列、13-16 帧 4 行 4 列。
+// 分辨率档位对应帧长边：1K=512、2K=1024、4K=2048。
+const GIF_MAX_PIXELS = 8294400;
+const GIF_MAX_SIDE = 3840;
+const GIF_UNIT = 16;
+
+const gifFrameSize = (ratio: unknown, resolution: unknown, frameCount: unknown): string => {
+  const tier = typeof resolution === "string" ? resolution.trim().toLowerCase() : "";
+  const tierLong = tier === "4k" ? 2048 : tier === "2k" ? 1024 : 512;
+  const parts = typeof ratio === "string" ? ratio.split(":").map((item) => Number(item)) : [];
+  const rawWidth = Number.isFinite(parts[0]) && parts[0] > 0 ? parts[0] : 1;
+  const rawHeight = Number.isFinite(parts[1]) && parts[1] > 0 ? parts[1] : 1;
+  const portrait = rawHeight > rawWidth;
+  const wide = Math.max(rawWidth, rawHeight);
+  const narrow = Math.min(rawWidth, rawHeight);
+  const frames = Math.min(16, Math.max(2, Math.round(Number(frameCount)) || 9));
+  const rows = frames === 9 ? 3 : 4;
+  const cols = frames <= 8 ? 2 : frames <= 12 ? 3 : 4;
+  // 逐档缩小长边，直到单帧与整片同时满足限制
+  for (let longEdge = tierLong; longEdge >= GIF_UNIT * 4; longEdge -= GIF_UNIT) {
+    const shortEdge = Math.max(GIF_UNIT, Math.round(((longEdge * narrow) / wide) / GIF_UNIT) * GIF_UNIT);
+    const frameW = portrait ? shortEdge : longEdge;
+    const frameH = portrait ? longEdge : shortEdge;
+    // 单帧比例不得超过 3:1（取整后可能略微超出，需要继续缩小）
+    if (Math.max(frameW, frameH) / Math.min(frameW, frameH) > 3) continue;
+    const sheetW = cols * frameW;
+    const sheetH = rows * frameH;
+    if (sheetW > GIF_MAX_SIDE || sheetH > GIF_MAX_SIDE) continue;
+    if (sheetW * sheetH > GIF_MAX_PIXELS) continue;
+    return portrait ? `${shortEdge}x${longEdge}` : `${longEdge}x${shortEdge}`;
+  }
+  return "512x512";
+};
+
 // ── generateImage（图片生成）───────────────────────────────────────────────
 // 支持 GPT-Image-1/1.5/2、GPT-Image-2.5-flare/sunburst、GPT-Image-2.6-flare/sunburst 等
 // 提交：POST /v1/images/generations → { code:200, data:[{task_id}] }
@@ -94,6 +131,11 @@ const generateImage = (data: {
   if (data.images?.length) body.image_urls = data.images.filter(Boolean);
   // GPT-Image-2.5 / 2.6 共有字段
   if (data.metadata?.resolution) body.resolution = data.metadata.resolution;
+  // GIF 动图：上游只认每帧的 WIDTHxHEIGHT，比例尺寸会被拒，分辨率档位也不再叠加。
+  if (data.metadata?.output_format === "gif") {
+    body.size = gifFrameSize(data.metadata?.aspectRatio, body.resolution, data.metadata?.frame_count);
+    delete body.resolution;
+  }
   if (data.metadata?.quality) body.quality = data.metadata.quality;
   if (data.metadata?.output_format) body.output_format = data.metadata.output_format;
   if (data.metadata?.background) body.background = data.metadata.background;
