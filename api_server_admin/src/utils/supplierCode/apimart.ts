@@ -43,6 +43,24 @@ const generateText = (openaiOptions: any): ReturnAllBody | null => {
   };
 };
 
+// ── generateResponses（OpenAI Responses 协议）──────────────────────────────
+// gpt-6.1 系列上游在 /v1/chat/completions 上不支持 function tools（带不带 reasoning_effort 都会被拒），
+// 只能走 /v1/responses；请求体是 Responses 形状，这里原样透传。
+const generateResponses = (openaiOptions: any): ReturnAllBody | null => {
+  return {
+    method: "POST",
+    url: `${baseUrl}/v1/responses`,
+    header: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: openaiOptions,
+    config: {
+      errorResult: { errorPath: "error.message" },
+    },
+  };
+};
+
 // ── generateImage（图片生成）───────────────────────────────────────────────
 // 支持 GPT-Image-1/1.5/2、GPT-Image-2.5-flare/sunburst、GPT-Image-2.6-flare/sunburst 等
 // 提交：POST /v1/images/generations → { code:200, data:[{task_id}] }
@@ -237,6 +255,7 @@ const generateVideo = (data: {
 
 // ── 导出 ──────────────────────────────────────────────────────────────────
 exports.generateText = generateText;
+exports.generateResponses = generateResponses;
 exports.generateImage = generateImage;
 exports.generateVideo = generateVideo;
 
