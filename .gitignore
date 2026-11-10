@@ -36,3 +36,6 @@ public_root/
 
 # 插件市场下载物（非自研代码，体积大）
 server_api/public/plugin-files/
+
+# 密钥文件（不纳入版本库；生产环境放这里，不放 env/.env.prod）
+server_api/env/.env.secrets

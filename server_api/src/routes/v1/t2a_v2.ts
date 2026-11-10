@@ -1,14 +1,11 @@
 import { success, error, openAIError } from "@/lib/responseFormat";
+import { MINIMAX_BASE_URL, minimaxApiKey } from "@/lib/minimax";
 import { z } from "zod";
 import { validateFields } from "@/middleware/middleware";
 import express from "express";
 import u from "@/utils";
 
 const router = express.Router();
-
-// MiniMax API Key（与 voice_design 共用）
-const MINIMAX_API_KEY = "sk-api--vYwGJIZy8XjmfVIo6pmGr1PE7H5SdkZQwx6lQA-CxCf_9hLBDZ0D8m1en_Z3HKDcgD-H_Qh0kS42rbFxndPapbPz9_pf1VhhqgPAwbWtug_1e4tmxJbuOU";
-const MINIMAX_BASE_URL = "https://api.minimax.cn";
 
 // ACT: 直连 MiniMax t2a_v2 试用接口，与 voice_design 一样的代理模式；用户侧不收费（试用）。
 export default router.post(
@@ -41,7 +38,7 @@ export default router.post(
       const fetchResp = await fetch(`${MINIMAX_BASE_URL}/v1/t2a_v2`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${MINIMAX_API_KEY}`,
+          Authorization: `Bearer ${minimaxApiKey()}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),

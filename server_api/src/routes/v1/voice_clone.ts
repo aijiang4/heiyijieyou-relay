@@ -1,13 +1,11 @@
 import { success, error, openAIError } from "@/lib/responseFormat";
+import { MINIMAX_BASE_URL, minimaxApiKey } from "@/lib/minimax";
 import { z } from "zod";
 import { validateFields } from "@/middleware/middleware";
 import express from "express";
 import u from "@/utils";
 
 const router = express.Router();
-
-const MINIMAX_API_KEY = "sk-api--vYwGJIZy8XjmfVIo6pmGr1PE7H5SdkZQwx6lQA-CxCf_9hLBDZ0D8m1en_Z3HKDcgD-H_Qh0kS42rbFxndPapbPz9_pf1VhhqgPAwbWtug_1e4tmxJbuOU";
-const MINIMAX_BASE_URL = "https://api.minimax.cn";
 
 // ACT: 声音克隆 - 转发到 MiniMax /v1/voice_clone（上传 URL 后拿到一个 voice_id）。
 //      注意：MiniMax clone 需要先 put_file 上传音频拿到 file_id/url，这里简化为接受已上传的 url 直接克隆。
@@ -43,7 +41,7 @@ export default router.post(
       const fetchResp = await fetch(`${MINIMAX_BASE_URL}/v1/voice_clone`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${MINIMAX_API_KEY}`,
+          Authorization: `Bearer ${minimaxApiKey()}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),
