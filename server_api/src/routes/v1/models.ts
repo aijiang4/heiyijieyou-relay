@@ -1,6 +1,7 @@
 import express from "express";
 import u from "@/utils";
 import { success } from "@/lib/responseFormat";
+import { getModelProtocol } from "@/utils/modelProtocol";
 
 const router = express.Router();
 
@@ -77,6 +78,9 @@ export default router.get("/", async (req, res) => {
       created: 0,
       owned_by: r.codeName,
       modelInfo: modelInfoMap[r.codeName] ?? {},
+      // ACT: 部分模型只能走 Responses 协议（如 gpt-6.1 系列不支持 chat/completions 的工具调用），
+      // 客户端按这个字段选择接口。
+      ...(getModelProtocol(r.codeName) ? { protocol: getModelProtocol(r.codeName) } : {}),
     }));
 
     res.status(200).send({

@@ -3,6 +3,7 @@ import u from "@/utils";
 import { readFileSync } from "fs";
 import { v6 as uuidv6 } from "uuid";
 import { success, error } from "@/lib/responseFormat";
+import { getModelProtocol } from "@/utils/modelProtocol";
 
 // ACT: 账号供应商源码：登录后为该用户签发专属 API Key，并下发与内置供应商一致的调用实现，
 // 客户端把源码写入工作区后即可用账号余额调用 /v1 接口。
@@ -67,6 +68,8 @@ export default router.get("/", async (req, res) => {
       id: String(model.codeName),
       type: "text",
       label: String(model.codeName),
+      // ACT: 逐模型下发协议：gpt-6.1 系列只能用 Responses 接口带工具调用。
+      ...(getModelProtocol(String(model.codeName)) ? { protocol: getModelProtocol(String(model.codeName)) } : {}),
     }));
     const languageSource = language
       .replace(/__TOKEN__/g, apiKey)
