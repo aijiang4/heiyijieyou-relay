@@ -204,6 +204,59 @@ const collectVideoImages = (data: { images?: string[] | null; metadata?: Record<
   return out;
 };
 
+// ── 视频家族参数（Seedance / Veo / Kling）────────────────────────────────────
+// ACT: 这三个家族的上游字段名各不相同，这里按上游文档逐项映射，越界参数一律收敛到合法值。
+const SEEDANCE_LIMITS: Record<string, { durations: [number, number]; resolutions: string[] }> = {
+  "seedance-2.5": { durations: [4, 30], resolutions: ["480p", "720p", "1080p", "4k"] },
+  "seedance-2-5-flash": { durations: [4, 30], resolutions: ["480p", "720p"] },
+  "seedance-2.0": { durations: [4, 15], resolutions: ["480p", "720p", "1080p", "4k"] },
+  "seedance-2.0-fast": { durations: [4, 15], resolutions: ["480p", "720p"] },
+  "seedance-2.0-mini": { durations: [4, 15], resolutions: ["480p", "720p"] },
+};
+const SEEDANCE_RATIOS = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"];
+const VEO_RATIOS = ["16:9", "9:16"];
+const VEO_RESOLUTIONS = ["720p", "1080p", "4k"];
+const KLING_RATIOS = ["16:9", "9:16", "1:1", "21:9"];
+
+// ACT: 桌面端把参考素材放在 metadata.references 里，按角色拆成首尾帧、参考图、参考视频、参考音频。
+const collectReferences = (data: { images?: string[] | null; videos?: string[] | null; audios?: string[] | null; metadata?: Record<string, any> }) => {
+  const meta = data.metadata ?? {};
+  const frames: { url: string; role: string }[] = [];
+  const images: string[] = [];
+  const videos: string[] = [];
+  const audios: string[] = [];
+  const refs = Array.isArray(meta.references) ? meta.references : [];
+  for (const ref of refs) {
+    const role = String(ref?.role ?? "");
+    const image = ref?.image_url?.url;
+    if (typeof image === "string" && image) {
+      if (role === "first_frame" || role === "last_frame") frames.push({ url: image, role });
+      else images.push(image);
+      continue;
+    }
+    const video = ref?.video_url?.url;
+    if (typeof video === "string" && video) {
+      videos.push(video);
+      continue;
+    }
+    const audio = ref?.audio_url?.url;
+    if (typeof audio === "string" && audio) audios.push(audio);
+  }
+  // API 直调没有 references 时退回顶层字段。
+  if (!refs.length) {
+    for (const url of data.images ?? []) if (url) images.push(url);
+    for (const url of data.videos ?? []) if (url) videos.push(url);
+    for (const url of data.audios ?? []) if (url) audios.push(url);
+  }
+  return { frames, images, videos, audios };
+};
+
+const clampDuration = (value: unknown, min: number, max: number, fallback: number) => {
+  const duration = Math.round(Number(value));
+  if (!Number.isFinite(duration)) return fallback;
+  return Math.min(Math.max(duration, min), max);
+};
+
 // ── generateVideo（视频生成）───────────────────────────────────────────────
 // 支持 Grok-Imagine-1.5、MiniMax-H3/Hailuo、Muse Video 等
 // 提交：POST /v1/videos/generations → { code:200, data:[{task_id}] }
@@ -224,9 +277,58 @@ const generateVideo = (data: {
   };
 
   const meta = data.metadata ?? {};
-  const isMuse = String(data.model ?? "").toLowerCase().includes("muse-video");
+  const modelId = String(data.model ?? "").toLowerCase();
+  const isMuse = modelId.includes("muse-video");
+  const isSeedance = modelId.includes("seedance");
+  const isVeo = modelId.includes("veo");
+  const isKlingFlash = modelId.includes("kling-v4-flash");
+  const refs = collectReferences(data);
+  const ratio = String(meta.ratio ?? meta.aspect_ratio ?? meta.size ?? "").trim();
 
-  if (isMuse) {
+  if (isSeedance) {
+    // ACT: Seedance 用 size 表达比例、image_with_roles 表达首尾帧；首尾帧任务上游只接受 adaptive 比例。
+    const limits = SEEDANCE_LIMITS[modelId] ?? SEEDANCE_LIMITS["seedance-2.5"];
+    body.duration = clampDuration(data.duration, limits.durations[0], limits.durations[1], 5);
+    const resolution = String(data.resolution ?? "720p").toLowerCase();
+    body.resolution = limits.resolutions.includes(resolution) ? resolution : "720p";
+    if (refs.frames.length) {
+      body.size = "adaptive";
+      body.image_with_roles = refs.frames;
+    } else {
+      if (SEEDANCE_RATIOS.includes(ratio)) body.size = ratio;
+      if (refs.images.length) body.image_urls = refs.images;
+    }
+    if (refs.videos.length) body.video_urls = refs.videos;
+    if (refs.audios.length) body.audio_urls = refs.audios;
+    body.generate_audio = meta.generate_audio === false ? false : true;
+  } else if (isVeo) {
+    // ACT: Veo 3.1 固定 8 秒、只认 16:9 与 9:16；1~2 张图按首尾帧，3 张图按参考图。
+    body.duration = 8;
+    const resolution = String(data.resolution ?? "720p").toLowerCase();
+    body.resolution = VEO_RESOLUTIONS.includes(resolution) ? resolution : "720p";
+    if (VEO_RATIOS.includes(ratio)) body.aspect_ratio = ratio;
+    const images = (refs.frames.length ? refs.frames.map((item) => item.url) : refs.images).slice(0, 3);
+    if (images.length) {
+      body.image_urls = images;
+      body.generation_type = images.length >= 3 ? "reference" : "frame";
+    }
+  } else if (isKlingFlash) {
+    // ACT: Kling V4 Flash 只支持 720p、3~20 秒；单图走图生视频（不给比例），多图或带参考视频走参考生成。
+    body.duration = clampDuration(data.duration, 3, 20, 5);
+    body.resolution = "720p";
+    const images = refs.frames.length ? refs.frames.map((item) => item.url) : refs.images;
+    if (!refs.videos.length && images.length === 1) {
+      // 图生视频：上游不接受 aspect_ratio，比例跟随首帧。
+      body.first_frame_image = images[0];
+    } else if (images.length || refs.videos.length) {
+      if (images.length) body.image_urls = images;
+      if (refs.videos.length) body.video_urls = refs.videos;
+      body.omni_reference_task_type = "reference";
+      if (KLING_RATIOS.includes(ratio)) body.aspect_ratio = ratio;
+    } else if (KLING_RATIOS.includes(ratio)) {
+      body.aspect_ratio = ratio;
+    }
+  } else if (isMuse) {
     // ACT: muse-video-ext 的规格是固定的，任何越界参数上游都会直接 400。
     body.duration = 10;
     body.resolution = "720p";

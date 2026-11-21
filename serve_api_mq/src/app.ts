@@ -139,6 +139,23 @@ function parseRiskLevel(data: any): { risk_level: string; reason: string } {
 }
 
 /**
+ * 从轮询结果里取出第一个可用地址：兼容字符串、字符串数组与 { url } 对象。
+ * 上游有的模型把结果地址放在字符串数组里（seedance / muse），有的直接给字符串。
+ */
+function pickFirstUrl(value: unknown): string | undefined {
+  if (typeof value === "string") return value || undefined;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = pickFirstUrl(item);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+  if (value && typeof value === "object") return pickFirstUrl((value as { url?: unknown }).url);
+  return undefined;
+}
+
+/**
  * 轮询直到任务完成（成功/失败/超时），期间 MQ 消息保持 unACKed
  * 只有 handler return 后消息才会被 ACK，从而保证重启后 RabbitMQ 重投
  *
@@ -167,7 +184,10 @@ async function pollUntilComplete(
     const status = parseStatus(pollData);
 
     if (status === "succeeded") {
-      let url = u.deepGet(pollData, config.resultPath ?? "output.content.video_url");
+      // ACT: 结果地址可能是字符串，也可能是字符串数组（seedance / muse 等），统一取第一个可用地址。
+      let url = pickFirstUrl(u.deepGet(pollData, config.resultPath ?? "output.content.video_url"));
+      // ACT: 个别模型的结果路径与文档不一致时，退回从 videos 列表里找第一个地址。
+      if (!url) url = pickFirstUrl(u.deepGet(pollData, "data.result.videos"));
       // 如果配置了 afterSuccess 回调，在轮询成功后调用它获取最终 URL
       if (!url && pollReq.afterSuccess) {
         try {
