@@ -217,6 +217,9 @@ const SEEDANCE_RATIOS = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"
 const VEO_RATIOS = ["16:9", "9:16"];
 const VEO_RESOLUTIONS = ["720p", "1080p", "4k"];
 const KLING_RATIOS = ["16:9", "9:16", "1:1", "21:9"];
+// ACT: MAGI-2 固定 1080p、时长 4–30 秒；文生与混合参考支持 21:9，图生视频只支持前五种比例。
+const MAGI_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"];
+const MAGI_FRAME_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"];
 
 // ACT: 桌面端把参考素材放在 metadata.references 里，按角色拆成首尾帧、参考图、参考视频、参考音频。
 const collectReferences = (data: { images?: string[] | null; videos?: string[] | null; audios?: string[] | null; metadata?: Record<string, any> }) => {
@@ -282,6 +285,8 @@ const generateVideo = (data: {
   const isSeedance = modelId.includes("seedance");
   const isVeo = modelId.includes("veo");
   const isKlingFlash = modelId.includes("kling-v4-flash");
+  // ACT: 用词边界匹配，避免 "grok-imagine-1.5" 这类模型名里的 "magi" 子串被误判。
+  const isMagi = /(^|[^a-z])magi(-|$)/.test(modelId);
   const refs = collectReferences(data);
   const ratio = String(meta.ratio ?? meta.aspect_ratio ?? meta.size ?? "").trim();
 
@@ -328,6 +333,24 @@ const generateVideo = (data: {
     } else if (KLING_RATIOS.includes(ratio)) {
       body.aspect_ratio = ratio;
     }
+  } else if (isMagi) {
+    // ACT: MAGI-2 固定 1080p、时长 4–30 秒；首尾帧用 image_with_roles，混合参考必须显式声明 reference。
+    body.duration = clampDuration(data.duration, 4, 30, 5);
+    body.resolution = "1080p";
+    if (refs.frames.length) {
+      // 图生视频：首帧必填、尾帧可选；上游不接受 21:9，省略比例让其跟随首帧。
+      if (MAGI_FRAME_RATIOS.includes(ratio)) body.aspect_ratio = ratio;
+      body.image_with_roles = refs.frames;
+    } else if (refs.images.length || refs.videos.length || refs.audios.length) {
+      body.omni_reference_task_type = "reference";
+      if (refs.images.length) body.image_with_roles = refs.images.map((url) => ({ url, role: "reference_image" }));
+      if (refs.videos.length) body.video_urls = refs.videos;
+      if (refs.audios.length) body.audio_urls = refs.audios;
+      if (MAGI_RATIOS.includes(ratio)) body.aspect_ratio = ratio;
+    } else if (MAGI_RATIOS.includes(ratio)) {
+      body.aspect_ratio = ratio;
+    }
+    body.generate_audio = meta.generate_audio === false ? false : true;
   } else if (isMuse) {
     // ACT: muse-video-ext 的规格是固定的，任何越界参数上游都会直接 400。
     body.duration = 10;
