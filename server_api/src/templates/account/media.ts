@@ -104,7 +104,7 @@ type ReferencedVideoRequest = VideoRequest & {
 };
 
 // ACT: 提示词里的 {{ref N}} 需换成模型能识别的素材编号，否则标记会原样发给模型。
-function videoPrompt(request: ReferencedVideoRequest, mode: VideoMode) {
+function videoPrompt(request: ReferencedVideoRequest, mode: VideoMode, labelMap?: { image: string; video: string; audio: string }) {
   const isFrames = mode === "startEndRequired" || mode === "endFrameOptional" || mode === "startFrameOptional";
   return request.prompt.replace(/\{\{ref (\d+)\}\}/g, (marker, number: string) => {
     const reference = request.referenceOrder?.[Number(number) - 1];
@@ -120,10 +120,89 @@ function videoPrompt(request: ReferencedVideoRequest, mode: VideoMode) {
     if (!included || !Number.isSafeInteger(reference.index) || reference.index < 0 || !media[reference.type]?.[reference.index]) {
       throw new Error(`引用标记 ${marker} 对应的素材未提交，请重新选择引用`);
     }
-    // 秘塔版 H3 的提示词按媒体类型分别编号：图片1、视频1、音频1。
-    const labels = { image: "图片", video: "视频", audio: "音频" };
+    // ACT: 各上游的引用写法不同：H3 用「图片1」，Seedance 用「@图片1」，Kling 用「@Image1」。
+    const labels = labelMap ?? { image: "图片", video: "视频", audio: "音频" };
     return `${labels[reference.type]}${reference.index + 1}`;
   });
+}
+
+// ACT: Seedance / Veo / Kling 三个家族的上游参数各不相同，这里按上游文档逐项收敛；越界直接报错，而不是让上游返回 400。
+type VideoFamily = "seedance" | "veo" | "kling";
+
+type VideoSpec = {
+  label: string;
+  family: VideoFamily;
+  ratios: string[];
+  durations: number[];
+  resolutions: string[];
+  maxImages: number;
+  maxVideos: number;
+  maxAudios: number;
+};
+
+function durationRange(from: number, to: number) {
+  return Array.from({ length: to - from + 1 }, (_, index) => from + index);
+}
+
+// ACT: 键是模型 id 的小写形式；供应商脚本侧按上游 id 分支，两边靠这张表对齐参数口径。
+const VIDEO_SPECS: Record<string, VideoSpec> = {
+  "seedance-2.5": {
+    label: "Seedance 2.5",
+    family: "seedance",
+    ratios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"],
+    durations: durationRange(4, 30),
+    resolutions: ["480p", "720p", "1080p", "4k"],
+    maxImages: 30,
+    maxVideos: 10,
+    maxAudios: 10,
+  },
+  "seedance-2-5-flash": {
+    label: "Seedance 2.5 Flash",
+    family: "seedance",
+    ratios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"],
+    durations: durationRange(4, 30),
+    resolutions: ["480p", "720p"],
+    maxImages: 10,
+    maxVideos: 5,
+    maxAudios: 5,
+  },
+  "seedance-2.0-mini": {
+    label: "Seedance 2.0 Mini",
+    family: "seedance",
+    ratios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"],
+    durations: durationRange(4, 15),
+    resolutions: ["480p", "720p"],
+    maxImages: 9,
+    maxVideos: 3,
+    maxAudios: 3,
+  },
+  "veo3.1": {
+    label: "Veo 3.1",
+    family: "veo",
+    ratios: ["16:9", "9:16"],
+    durations: [8],
+    resolutions: ["720p", "1080p", "4k"],
+    maxImages: 3,
+    maxVideos: 0,
+    maxAudios: 0,
+  },
+  "kling v4 flash": {
+    label: "Kling V4 Flash",
+    family: "kling",
+    ratios: ["16:9", "9:16", "1:1", "21:9"],
+    durations: durationRange(3, 20),
+    resolutions: ["720p"],
+    maxImages: 10,
+    maxVideos: 5,
+    maxAudios: 0,
+  },
+};
+
+// ACT: 各上游对参考素材的提示词写法不同，按家族给出对应的引用前缀。
+function videoPromptLabels(family: VideoFamily) {
+  if (family === "seedance") return { image: "@图片", video: "@视频", audio: "@音频" };
+  if (family === "kling") return { image: "@Image", video: "@Video", audio: "@Audio" };
+  return undefined;
 }
 
 type TaskKind = "image" | "video" | "audio";
@@ -345,6 +424,46 @@ export default {
       durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["1080p"] }],
     },
     {
+      id: "seedance-2.5",
+      label: "Seedance 2.5",
+      type: "video",
+      mode: ["text", ["imageReference:30", "videoReference:10", "audioReference:10"]],
+      audio: "optional",
+      durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["480p", "720p", "1080p", "4k"] }],
+    },
+    {
+      id: "seedance-2-5-flash",
+      label: "Seedance 2.5 Flash",
+      type: "video",
+      mode: ["text", ["imageReference:10", "videoReference:5", "audioReference:5"]],
+      audio: "optional",
+      durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["480p", "720p"] }],
+    },
+    {
+      id: "seedance-2.0-mini",
+      label: "Seedance 2.0 Mini",
+      type: "video",
+      mode: ["text", ["imageReference:9", "videoReference:3", "audioReference:3"]],
+      audio: "optional",
+      durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], resolution: ["480p", "720p"] }],
+    },
+    {
+      id: "veo3.1",
+      label: "Veo 3.1",
+      type: "video",
+      mode: ["text", ["imageReference:3"]],
+      audio: true,
+      durationResolutionMap: [{ duration: [8], resolution: ["720p", "1080p", "4k"] }],
+    },
+    {
+      id: "Kling V4 Flash",
+      label: "Kling V4 Flash",
+      type: "video",
+      mode: ["text", ["imageReference:10", "videoReference:5"]],
+      audio: true,
+      durationResolutionMap: [{ duration: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], resolution: ["720p"] }],
+    },
+    {
       id: "speech-2.8-turbo",
       label: "Speech 2.8 Turbo",
       type: "audio",
@@ -492,6 +611,7 @@ export default {
   },
   async generateVideo(request: VideoRequest): Promise<MediaAsset[]> {
     const model = request.model.toLowerCase();
+    const spec = VIDEO_SPECS[model];
     const images = (request.images ?? []).map(mediaUrl);
     const videos = (request.videos ?? []).map(mediaUrl);
     const audios = (request.audios ?? []).map(mediaUrl);
@@ -500,12 +620,47 @@ export default {
       ...(request.lastFrame ? [{ url: mediaUrl(request.lastFrame), role: "last_frame" }] : []),
     ];
     const mode = request.mode ?? (frames.length ? "endFrameOptional" : videos.length || audios.length ? [] : images.length ? "singleImage" : "text");
-    const prompt = videoPrompt(request as ReferencedVideoRequest, mode);
+    const prompt = videoPrompt(request as ReferencedVideoRequest, mode, spec ? videoPromptLabels(spec.family) : undefined);
     const isFrames = mode === "startEndRequired" || mode === "endFrameOptional" || mode === "startFrameOptional";
     const frameImages = frames.length ? frames : images.map((url, index) => ({ url, role: index === 0 ? "first_frame" : "last_frame" }));
     const imageRefs = isFrames ? frameImages.map((item) => item.url) : images;
     const ratio = request.ratio ?? "16:9";
     let metadata: Record<string, unknown>;
+
+    if (spec) {
+      // ACT: 新增家族按上游文档逐项校验：比例、时长、分辨率与参考素材数量越界直接报错，避免上游返回 400。
+      if (!spec.ratios.includes(ratio)) throw new Error(`${spec.label} 仅支持 ${spec.ratios.join("、")} 画面比例`);
+      const duration = request.duration ?? spec.durations[0];
+      if (!spec.durations.includes(duration)) throw new Error(`${spec.label} 仅支持 ${spec.durations[0]} 到 ${spec.durations[spec.durations.length - 1]} 秒`);
+      const resolution = (request.resolution ?? spec.resolutions[0]).toLowerCase();
+      if (!spec.resolutions.includes(resolution)) throw new Error(`${spec.label} 仅支持 ${spec.resolutions.join("、")} 分辨率`);
+      if (images.length > spec.maxImages) throw new Error(`${spec.label} 最多支持 ${spec.maxImages} 张参考图`);
+      if (videos.length > spec.maxVideos) throw new Error(`${spec.label} 最多支持 ${spec.maxVideos} 个参考视频`);
+      if (audios.length > spec.maxAudios) throw new Error(`${spec.label} 最多支持 ${spec.maxAudios} 个参考音频`);
+
+      const references: Record<string, unknown>[] = [];
+      const referenceImage = (url: string, role: string) => ({ role, type: "image_url", image_url: { url } });
+      if (spec.family === "seedance" && !videos.length && !audios.length && images.length <= 2) {
+        // ACT: Seedance 用 image_with_roles 表达首尾帧；一旦带上参考视频或音频，上游会把首尾帧降级成普通参考图。
+        if (images.length === 1) references.push(referenceImage(images[0], "first_frame"));
+        else if (images.length === 2) {
+          references.push(referenceImage(images[0], "first_frame"));
+          references.push(referenceImage(images[1], "last_frame"));
+        }
+      } else {
+        images.forEach((url) => references.push(referenceImage(url, "reference_image")));
+      }
+      videos.forEach((url) => references.push({ role: "reference_video", type: "video_url", video_url: { url } }));
+      audios.forEach((url) => references.push({ role: "reference_audio", type: "audio_url", audio_url: { url } }));
+
+      metadata = {
+        ratio,
+        references,
+        // ACT: 只有 Seedance 能关闭音频；Veo 与 Kling 始终带声音。
+        ...(spec.family === "seedance" && typeof request.generateAudio === "boolean" ? { generate_audio: request.generateAudio } : {}),
+      };
+      return generateTask(this, "video", { model: request.model, prompt, duration, resolution, metadata });
+    }
 
     if (model.includes("kling")) {
       metadata = {

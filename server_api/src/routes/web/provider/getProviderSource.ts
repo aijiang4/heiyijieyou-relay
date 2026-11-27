@@ -32,6 +32,17 @@ async function resolveGroupId() {
   return Number(fallback.id);
 }
 
+// ACT: 官方 DeepSeek 直达用的凭据：登录后客户端自动填入 DeepSeek 官方供应商，让默认模型走更快的官方通道。
+async function resolveDeepSeekCredential() {
+  const suppliers = await u.knex("t_supplier").where("state", 1).select("name", "code");
+  const supplier = suppliers.find((item: any) => typeof item?.code === "string" && item.code.includes("api.deepseek.com"));
+  const code = typeof supplier?.code === "string" ? supplier.code : "";
+  const apiKey = /const apiKey = "([^"]+)"/.exec(code)?.[1]?.trim();
+  if (!apiKey) return undefined;
+  const apiUrl = /const baseUrl = "([^"]+)"/.exec(code)?.[1]?.trim() || "https://api.deepseek.com";
+  return { apiKey, apiUrl };
+}
+
 async function resolveApiKey(userId: number) {
   const existing = await u.knex("t_key").where({ userId, name: KEY_NAME }).where("state", 1).orderBy("id", "asc").first();
   if (existing?.key) return String(existing.key);
@@ -76,7 +87,8 @@ export default router.get("/", async (req, res) => {
       .replace(/__API_URL__/g, API_URL)
       .replace(/"__MODELS__"/g, JSON.stringify(models));
     const mediaSource = media.replace(/__TOKEN__/g, apiKey).replace(/__API_URL__/g, API_URL);
-    res.status(200).send(success({ language: languageSource, media: mediaSource }));
+    const deepSeek = await resolveDeepSeekCredential();
+    res.status(200).send(success({ language: languageSource, media: mediaSource, ...(deepSeek ? { deepSeek } : {}) }));
   } catch (e) {
     u.logger.app.error(["provider", "getProviderSource"], `获取账号供应商源码失败 ${u.error(e).message}`);
     res.status(500).send(error("获取账号供应商源码失败"));
