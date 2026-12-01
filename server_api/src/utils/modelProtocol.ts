@@ -1,7 +1,7 @@
-// ACT: gpt-6.1 系列上游（APIMart）在 /v1/chat/completions 上不支持 function tools，
+// ACT: gpt-6.1 / gpt-6.2 系列上游（APIMart）在 /v1/chat/completions 上不支持 function tools，
 // 带不带 reasoning_effort 都会被拒（400），只有 /v1/responses 能带工具调用。
 // 模型清单里下发协议，客户端据此按模型选择接口，而不是整个供应商共用一种协议。
-const responsesApiModels = new Set(["gpt-6.1-sol", "gpt-6.1-terra"]);
+const responsesApiModels = new Set(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-sol"]);
 
 export type ModelProtocol = "openai-completions" | "openai-responses";
 

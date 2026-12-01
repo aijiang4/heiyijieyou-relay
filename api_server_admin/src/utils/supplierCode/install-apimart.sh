@@ -323,6 +323,80 @@ $MYSQL -e "INSERT INTO t_model
     1, 1, 1, 'deductSent', 1);"
 echo "  ✓ GPT-6.1-Terra (¥5.76/百万输入 + ¥28.80/百万输出)"
 
+# ── 新增 LLM 模型（2026-12）────────────────────────────────────────────────────
+# 计价口径：上游 effective_rates（已含分组折扣）× 7.2 元/百万 token，与 gpt-6.1 系列一致。
+# ACT: name 必须与 codeName 一致——结算时缓存折扣按 name 查行，名字不一致会回落默认比例。
+# ACT: token / cacheRead / cacheWrite 必须显式写入：token 是上下文上限，缓存比例直接参与计费。
+
+# Gemini 4 Hydrogen（极速档）
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, token, cacheRead, cacheWrite, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('gemini-4-hydrogen', 'gemini-4-hydrogen', $SUPPLIER_ID, 'text', 0,
+    JSON_OBJECT('inputPrice', 8.64, 'outputPrice', 43.2),
+    1048576, 0.05, NULL,
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ Gemini 4 Hydrogen (¥8.64/百万输入 + ¥43.20/百万输出)"
+
+# Gemini 4 Argon（标准档）
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, token, cacheRead, cacheWrite, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('gemini-4-argon', 'gemini-4-argon', $SUPPLIER_ID, 'text', 0,
+    JSON_OBJECT('inputPrice', 11.52, 'outputPrice', 57.6),
+    1048576, 0.05, NULL,
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ Gemini 4 Argon (¥11.52/百万输入 + ¥57.60/百万输出)"
+
+# Gemini 4 Carbon（旗舰档）
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, token, cacheRead, cacheWrite, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('gemini-4-carbon', 'gemini-4-carbon', $SUPPLIER_ID, 'text', 0,
+    JSON_OBJECT('inputPrice', 23.04, 'outputPrice', 115.2),
+    1048576, 0.05, NULL,
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ Gemini 4 Carbon (¥23.04/百万输入 + ¥115.20/百万输出)"
+
+# GPT-6.2-Sol（上游折后价×7.2；总输入超 272000 单价翻倍，用 tiers 表达阶梯）
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, token, cacheRead, cacheWrite, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('gpt-6.2-sol', 'gpt-6.2-sol', $SUPPLIER_ID, 'text', 0,
+    JSON_OBJECT(
+      'inputPrice', 11.52, 'outputPrice', 57.6,
+      'tiers', JSON_ARRAY(
+        JSON_OBJECT('upToInputTokens', 272000, 'inputPrice', 11.52, 'outputPrice', 57.6),
+        JSON_OBJECT('upToInputTokens', 922000, 'inputPrice', 23.04, 'outputPrice', 86.4))),
+    922000, 0.05, 1.25,
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ GPT-6.2-Sol (¥11.52/百万输入 + ¥57.60/百万输出)"
+
+# Claude-Sonnet-5.5（旗舰档）
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, token, cacheRead, cacheWrite, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('claude-sonnet-5-5', 'claude-sonnet-5-5', $SUPPLIER_ID, 'text', 0,
+    JSON_OBJECT('inputPrice', 11.52, 'outputPrice', 57.6),
+    1000000, 0.05, 1.25,
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ Claude Sonnet 5.5 (¥11.52/百万输入 + ¥57.60/百万输出)"
+
+# Claude-Haiku-5.5（轻量档；总输入超 100000 单价翻倍，用 tiers 表达阶梯）
+$MYSQL -e "INSERT INTO t_model
+  (name, codeName, supplierId, type, billingType, billingData, token, cacheRead, cacheWrite, fuse, state, visible, disconnectStrategy, incrRate)
+  VALUES
+  ('claude-haiku-5-5', 'claude-haiku-5-5', $SUPPLIER_ID, 'text', 0,
+    JSON_OBJECT(
+      'inputPrice', 0.576, 'outputPrice', 2.88,
+      'tiers', JSON_ARRAY(
+        JSON_OBJECT('upToInputTokens', 100000, 'inputPrice', 0.576, 'outputPrice', 2.88),
+        JSON_OBJECT('upToInputTokens', 1000000, 'inputPrice', 2.88, 'outputPrice', 14.4))),
+    1000000, 0.1, 1.25,
+    1, 1, 1, 'deductSent', 1);"
+echo "  ✓ Claude Haiku 5.5 (¥0.576/百万输入 + ¥2.88/百万输出)"
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 验证结果
 # ═══════════════════════════════════════════════════════════════════════════
